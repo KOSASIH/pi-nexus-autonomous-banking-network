@@ -17,6 +17,14 @@ const state = {
   compliance: null,
   aegisMetrics: null,
   cacheEntries: [],
+  persistence: null,
+  proposals: [],
+  impactPools: [],
+  impactStakes: [],
+  swapHistory: [],
+  bridgeTransfers: [],
+  identities: [],
+  rbacMatrix: null,
   currencies: [
     { id: 1, name: 'Pi', symbol: 'PI', exchange_rate: 1 },
     { id: 2, name: 'US Dollar', symbol: 'USD', exchange_rate: 31.41 },
@@ -223,6 +231,9 @@ const VIEW_TITLES = {
   risiko: 'Deteksi Risiko',
   keuangan: 'Tujuan Keuangan',
   kepatuhan: 'PSD2 & GDPR',
+  'tata-kelola': 'Tata Kelola DAO',
+  jembatan: 'Swap & Bridge',
+  identitas: 'DID & Akses',
   kriptografi: 'Kriptografi',
   aegispi: 'AegisPi',
 };
@@ -334,15 +345,67 @@ async function refreshCompliance() {
 
 async function refreshAegis() {
   try {
-    const [metrics, cacheEntries] = await Promise.all([
+    const [metrics, cacheEntries, persistence] = await Promise.all([
       apiFetch('/performance-metrics'),
       apiFetch('/api/cache'),
+      apiFetch('/api/system/persistence'),
     ]);
     state.aegisMetrics = metrics;
     state.cacheEntries = cacheEntries;
+    state.persistence = persistence;
     renderAegisView();
+    renderPersistenceView();
   } catch (err) {
     toast(err.message || 'Gagal memuat metrik AegisPi.', 'err');
+  }
+}
+
+async function refreshGovernance() {
+  try {
+    const [proposals, impact] = await Promise.all([
+      apiFetch('/api/governance/proposals'),
+      apiFetch('/api/impact/pools'),
+    ]);
+    state.proposals = proposals;
+    state.impactPools = impact.pools || [];
+    state.impactStakes = impact.stakes || [];
+    renderImpactPools();
+    renderProposalsList();
+    renderStakesTable();
+  } catch (err) {
+    toast(err.message || 'Gagal memuat tata kelola DAO.', 'err');
+  }
+}
+
+async function refreshBridgeAndSwap() {
+  try {
+    const [swapHistory, bridgeTransfers] = await Promise.all([
+      apiFetch('/api/swap/history'),
+      apiFetch('/api/bridge/transfers'),
+    ]);
+    state.swapHistory = swapHistory;
+    state.bridgeTransfers = bridgeTransfers;
+    renderActiveAssetBalances();
+    updateSwapQuote();
+    renderSwapHistory();
+    renderBridgeTable();
+  } catch (err) {
+    toast(err.message || 'Gagal memuat data swap dan bridge.', 'err');
+  }
+}
+
+async function refreshIdentitiesAndRbac() {
+  try {
+    const [identities, rbacMatrix] = await Promise.all([
+      apiFetch('/api/identities'),
+      apiFetch('/api/rbac/matrix'),
+    ]);
+    state.identities = identities;
+    state.rbacMatrix = rbacMatrix;
+    renderDidTable();
+    renderRbacMatrix();
+  } catch (err) {
+    toast(err.message || 'Gagal memuat identitas DID & RBAC.', 'err');
   }
 }
 
@@ -378,12 +441,16 @@ async function refreshAllData() {
     renderConverter();
     updateMeshNodeCount();
     renderSelectedNodeInspector();
+    renderActiveAssetBalances();
 
     await Promise.all([
       refreshLoansAndEscrows(),
       refreshRisk(),
       refreshGoals(),
       refreshCompliance(),
+      refreshGovernance(),
+      refreshBridgeAndSwap(),
+      refreshIdentitiesAndRbac(),
       refreshAegis(),
     ]);
   } catch (err) {
@@ -446,6 +513,12 @@ function setActiveWallet(address, label) {
   setIfEmpty('risk-sender', address);
   setIfEmpty('goal-account', address);
   setIfEmpty('psd2-recipient', address);
+  setIfEmpty('prop-proposer', address);
+  setIfEmpty('stake-address', address);
+  setIfEmpty('swap-address', address);
+  setIfEmpty('bridge-sender', address);
+  setIfEmpty('rbac-address', address);
+  renderActiveAssetBalances();
 }
 
 function renderWalletAccounts() {
@@ -499,11 +572,17 @@ function applyAddressToForms(address, identity) {
     'escrow-sender',
     'risk-sender',
     'goal-account',
+    'prop-proposer',
+    'stake-address',
+    'swap-address',
+    'bridge-sender',
+    'rbac-address',
   ];
   for (const id of fields) {
     const el = document.getElementById(id);
     if (el) el.value = address;
   }
+  renderActiveAssetBalances();
   toast(`Alamat ${identity} dipilih ke formulir dompet.`);
 }
 
@@ -1046,6 +1125,462 @@ function renderAegisView() {
   }
 }
 
+function renderPersistenceView() {
+  const p = state.persistence;
+  if (!p) return;
+  const setText = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(val);
+  };
+  setText('persist-path', p.path || 'data/pinexus-state.json');
+  setText('persist-size', `${formatNum(p.size_kb || 0, 2)} KB`);
+  setText('persist-count', `${p.save_count || 0} kali`);
+  setText('persist-restored', p.restored_from_disk ? 'Ya (aktif)' : 'Sesi baru');
+}
+
+// ---------------------------------------------------------------------------
+// Upgrade Suite Renderers: DAO & Impact Vault, Swap & Bridge, DID & RBAC
+// ---------------------------------------------------------------------------
+function renderImpactPools() {
+  const grid = document.getElementById('impact-pools-grid');
+  if (!grid) return;
+  grid.replaceChildren();
+
+  for (const pool of state.impactPools) {
+    const card = document.createElement('div');
+    card.className = 'pool-card';
+
+    const head = document.createElement('div');
+    head.className = 'pool-card-head';
+    const titleWrap = document.createElement('div');
+    const name = document.createElement('strong');
+    name.textContent = pool.name;
+    const cat = document.createElement('div');
+    cat.className = 'text-dim';
+    cat.style.fontSize = '0.78rem';
+    cat.textContent = pool.category;
+    titleWrap.appendChild(name);
+    titleWrap.appendChild(cat);
+
+    const apy = document.createElement('span');
+    apy.className = 'pool-apy';
+    apy.textContent = `${formatNum(pool.apy_bps / 100, 1)}% APY`;
+    head.appendChild(titleWrap);
+    head.appendChild(apy);
+
+    const desc = document.createElement('p');
+    desc.className = 'text-muted';
+    desc.style.fontSize = '0.83rem';
+    desc.style.margin = '0';
+    desc.textContent = pool.description;
+
+    const tvl = document.createElement('div');
+    tvl.className = 'mono';
+    tvl.style.fontSize = '0.84rem';
+    tvl.textContent = `TVL: ${formatNum(pool.total_staked, 2)} PI`;
+
+    card.appendChild(head);
+    card.appendChild(desc);
+    card.appendChild(tvl);
+    grid.appendChild(card);
+  }
+}
+
+function renderProposalsList() {
+  const container = document.getElementById('proposals-list');
+  if (!container) return;
+  container.replaceChildren();
+
+  if (state.proposals.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'empty-state';
+    empty.textContent = 'Belum ada proposal tata kelola.';
+    container.appendChild(empty);
+    return;
+  }
+
+  const statusLabels = { active: 'Aktif', executed: 'Dieksekusi', rejected: 'Ditolak' };
+  const statusClasses = {
+    active: 'state-text-pending',
+    executed: 'state-text-ok',
+    rejected: 'state-text-err',
+  };
+
+  for (const prop of state.proposals) {
+    const card = document.createElement('div');
+    card.className = 'proposal-card';
+
+    const head = document.createElement('div');
+    head.className = 'proposal-head';
+    const title = document.createElement('strong');
+    title.textContent = `#${prop.id} · ${prop.title}`;
+    const st = document.createElement('span');
+    st.className = statusClasses[prop.status] || 'text-muted';
+    st.style.fontSize = '0.82rem';
+    st.textContent = `${prop.category} · ${statusLabels[prop.status] || prop.status}`;
+    head.appendChild(title);
+    head.appendChild(st);
+
+    const desc = document.createElement('p');
+    desc.className = 'text-muted';
+    desc.style.fontSize = '0.85rem';
+    desc.style.margin = '0';
+    desc.textContent = prop.description;
+
+    const totalVotes = Number(prop.votes_for || 0) + Number(prop.votes_against || 0);
+    const pct = prop.quorum_required > 0 ? Math.min(100, (totalVotes / prop.quorum_required) * 100) : 0;
+
+    const track = document.createElement('div');
+    track.className = 'bar-track';
+    const fill = document.createElement('div');
+    fill.className = 'bar-fill';
+    fill.style.width = `${Math.max(2, pct)}%`;
+    track.appendChild(fill);
+
+    const meta = document.createElement('div');
+    meta.className = 'proposal-meta';
+    const stats = document.createElement('span');
+    stats.className = 'mono';
+    stats.textContent = `Setuju: ${formatNum(prop.votes_for, 2)} PI · Tolak: ${formatNum(prop.votes_against, 2)} PI · Kuorum: ${formatNum(totalVotes, 2)}/${formatNum(prop.quorum_required, 0)} PI`;
+    meta.appendChild(stats);
+
+    if (prop.status === 'active') {
+      const actions = document.createElement('div');
+      actions.className = 'toolbar-group';
+
+      const voteFor = document.createElement('button');
+      voteFor.type = 'button';
+      voteFor.className = 'btn btn-primary btn-sm';
+      voteFor.textContent = 'Setuju';
+      voteFor.addEventListener('click', () => castProposalVote(prop.id, true));
+
+      const voteAgainst = document.createElement('button');
+      voteAgainst.type = 'button';
+      voteAgainst.className = 'btn btn-ghost btn-sm';
+      voteAgainst.textContent = 'Tolak';
+      voteAgainst.addEventListener('click', () => castProposalVote(prop.id, false));
+
+      const execBtn = document.createElement('button');
+      execBtn.type = 'button';
+      execBtn.className = 'btn btn-secondary btn-sm';
+      execBtn.textContent = 'Eksekusi';
+      execBtn.addEventListener('click', async () => {
+        try {
+          const res = await apiFetch(`/api/governance/proposals/${prop.id}/execute`, {
+            method: 'POST',
+          });
+          toast(res.message);
+          await refreshGovernance();
+        } catch (err) {
+          toast(err.message, 'err');
+        }
+      });
+
+      actions.appendChild(voteFor);
+      actions.appendChild(voteAgainst);
+      actions.appendChild(execBtn);
+      meta.appendChild(actions);
+    }
+
+    card.appendChild(head);
+    card.appendChild(desc);
+    card.appendChild(track);
+    card.appendChild(meta);
+    container.appendChild(card);
+  }
+}
+
+async function castProposalVote(proposalId, support) {
+  const voterAddress =
+    state.activeWalletAddress ||
+    (state.accounts[0] ? state.accounts[0].address : '');
+  if (!voterAddress) {
+    toast('Pilih akun aktif terlebih dahulu untuk memberi suara.', 'err');
+    return;
+  }
+  try {
+    const res = await apiFetch(`/api/governance/proposals/${proposalId}/vote`, {
+      method: 'POST',
+      body: JSON.stringify({ voter_address: voterAddress, support }),
+    });
+    toast(res.message);
+    await refreshGovernance();
+  } catch (err) {
+    toast(err.message, 'err');
+  }
+}
+
+function renderStakesTable() {
+  const body = document.getElementById('stakes-table-body');
+  if (!body) return;
+  body.replaceChildren();
+
+  if (state.impactStakes.length === 0) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 6;
+    td.className = 'empty-state';
+    td.textContent = 'Belum ada posisi staking pada Impact Vault.';
+    tr.appendChild(td);
+    body.appendChild(tr);
+    return;
+  }
+
+  for (const stake of state.impactStakes) {
+    const tr = document.createElement('tr');
+    appendCell(tr, `#${stake.id}`, 'mono');
+    appendCell(tr, stake.pool_name);
+    appendCell(tr, shortAddr(stake.staker_address), 'mono');
+    appendCell(tr, `${formatNum(stake.amount, 2)} PI`, 'num');
+    appendCell(
+      tr,
+      stake.status === 'active' ? 'Aktif' : 'Dicairkan',
+      stake.status === 'active' ? 'state-text-ok' : 'text-muted'
+    );
+
+    const actionTd = document.createElement('td');
+    if (stake.status === 'active') {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-secondary btn-sm';
+      btn.textContent = 'Cairkan';
+      btn.addEventListener('click', async () => {
+        try {
+          const res = await apiFetch('/api/impact/redeem', {
+            method: 'POST',
+            body: JSON.stringify({ stake_id: stake.id }),
+          });
+          toast(res.message);
+          await refreshAllData();
+        } catch (err) {
+          toast(err.message, 'err');
+        }
+      });
+      actionTd.appendChild(btn);
+    } else {
+      actionTd.className = 'text-dim mono';
+      actionTd.textContent = stake.yield_earned ? `+${formatNum(stake.yield_earned, 4)} PI` : 'Selesai';
+    }
+    tr.appendChild(actionTd);
+    body.appendChild(tr);
+  }
+}
+
+function renderActiveAssetBalances() {
+  const addrInput = document.getElementById('swap-address')?.value?.trim();
+  const targetAddr = addrInput || state.activeWalletAddress;
+  const acc = state.accounts.find((a) => a.address === targetAddr) || state.accounts[0];
+  const balances = acc?.balances || { PI: acc?.balance || 0, USD: 0, ETH: 0 };
+
+  const setText = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(val);
+  };
+  setText('asset-bal-pi', formatNum(balances.PI, 4));
+  setText('asset-bal-usd', formatNum(balances.USD, 2));
+  setText('asset-bal-eth', formatNum(balances.ETH, 6));
+}
+
+function updateSwapQuote() {
+  const el = document.getElementById('swap-quote-preview');
+  const fromSym = document.getElementById('swap-from')?.value || 'PI';
+  const toSym = document.getElementById('swap-to')?.value || 'USD';
+  const amount = Number(document.getElementById('swap-amount')?.value) || 0;
+  if (!el) return;
+
+  if (fromSym === toSym || amount <= 0) {
+    el.textContent = 'Pilih dua aset berbeda dan nominal lebih dari 0.';
+    return;
+  }
+  const fromCur = state.currencies.find((c) => c.symbol === fromSym);
+  const toCur = state.currencies.find((c) => c.symbol === toSym);
+  if (!fromCur || !toCur) return;
+
+  const fee = amount * 0.0015;
+  const piVal = (amount - fee) / fromCur.exchange_rate;
+  const out = piVal * toCur.exchange_rate;
+  const dec = toSym === 'ETH' ? 6 : 4;
+  el.textContent = `Estimasi hasil: ${formatNum(out, dec)} ${toSym} (biaya protokol: ${formatNum(fee, 6)} ${fromSym})`;
+}
+
+function renderSwapHistory() {
+  const body = document.getElementById('swap-history-body');
+  if (!body) return;
+  body.replaceChildren();
+
+  if (state.swapHistory.length === 0) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 5;
+    td.className = 'empty-state';
+    td.textContent = 'Belum ada riwayat swap atomik.';
+    tr.appendChild(td);
+    body.appendChild(tr);
+    return;
+  }
+
+  for (const s of state.swapHistory) {
+    const tr = document.createElement('tr');
+    appendCell(tr, `#${s.id}`, 'mono');
+    appendCell(tr, `${s.from_asset} → ${s.to_asset}`, 'mono');
+    appendCell(tr, `${formatNum(s.amount_in, s.from_asset === 'ETH' ? 6 : 2)} ${s.from_asset}`, 'num');
+    appendCell(tr, `${formatNum(s.amount_out, s.to_asset === 'ETH' ? 6 : 2)} ${s.to_asset}`, 'num');
+    appendCell(tr, shortAddr(s.receipt_hash), 'mono text-muted');
+    body.appendChild(tr);
+  }
+}
+
+function renderBridgeTable() {
+  const body = document.getElementById('bridge-table-body');
+  if (!body) return;
+  body.replaceChildren();
+
+  if (state.bridgeTransfers.length === 0) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 6;
+    td.className = 'empty-state';
+    td.textContent = 'Belum ada transfer lintas-rantai.';
+    tr.appendChild(td);
+    body.appendChild(tr);
+    return;
+  }
+
+  const labels = { pending: 'Menunggu Relay', relayed: 'Teruskan', finalized: 'Final' };
+  const classes = {
+    pending: 'state-text-pending',
+    relayed: 'state-text-ok',
+    finalized: 'text-muted',
+  };
+
+  for (const t of state.bridgeTransfers) {
+    const tr = document.createElement('tr');
+    appendCell(tr, `#${t.id}`, 'mono');
+    appendCell(tr, t.destination_chain);
+    appendCell(tr, shortAddr(t.proof_hash), 'mono text-muted');
+    appendCell(tr, `${formatNum(t.net_amount, 2)} PI`, 'num');
+    appendCell(tr, labels[t.status] || t.status, classes[t.status] || '');
+
+    const actionTd = document.createElement('td');
+    if (t.status !== 'finalized') {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-secondary btn-sm';
+      btn.textContent = t.status === 'pending' ? 'Relay' : 'Finalisasi';
+      btn.addEventListener('click', async () => {
+        try {
+          const res = await apiFetch(`/api/bridge/relay/${t.id}`, { method: 'POST' });
+          toast(res.message);
+          await refreshBridgeAndSwap();
+        } catch (err) {
+          toast(err.message, 'err');
+        }
+      });
+      actionTd.appendChild(btn);
+    } else {
+      actionTd.className = 'text-dim';
+      actionTd.textContent = 'Selesai';
+    }
+    tr.appendChild(actionTd);
+    body.appendChild(tr);
+  }
+}
+
+function renderDidTable() {
+  const body = document.getElementById('did-table-body');
+  if (!body) return;
+  body.replaceChildren();
+
+  if (state.identities.length === 0) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 5;
+    td.className = 'empty-state';
+    td.textContent = 'Belum ada identitas DID diterbitkan.';
+    tr.appendChild(td);
+    body.appendChild(tr);
+    return;
+  }
+
+  for (const d of state.identities) {
+    const tr = document.createElement('tr');
+    appendCell(tr, d.label);
+    appendCell(tr, shortAddr(d.did), 'mono');
+    appendCell(tr, d.role, 'mono');
+    appendCell(
+      tr,
+      d.status === 'active' ? 'Aktif' : 'Dicabut',
+      d.status === 'active' ? 'state-text-ok' : 'state-text-err'
+    );
+
+    const actionTd = document.createElement('td');
+    const wrap = document.createElement('div');
+    wrap.className = 'toolbar-group';
+
+    const verifyBtn = document.createElement('button');
+    verifyBtn.type = 'button';
+    verifyBtn.className = 'btn btn-ghost btn-sm';
+    verifyBtn.textContent = 'Verifikasi';
+    verifyBtn.addEventListener('click', async () => {
+      try {
+        const res = await apiFetch(`/api/identities/${d.id}/verify`, { method: 'POST' });
+        toast(res.message, res.valid ? 'ok' : 'err');
+      } catch (err) {
+        toast(err.message, 'err');
+      }
+    });
+    wrap.appendChild(verifyBtn);
+
+    if (d.status === 'active') {
+      const revBtn = document.createElement('button');
+      revBtn.type = 'button';
+      revBtn.className = 'btn btn-danger btn-sm';
+      revBtn.textContent = 'Cabut';
+      revBtn.addEventListener('click', async () => {
+        try {
+          const res = await apiFetch(`/api/identities/${d.id}/revoke`, { method: 'POST' });
+          toast(res.message);
+          await refreshIdentitiesAndRbac();
+        } catch (err) {
+          toast(err.message, 'err');
+        }
+      });
+      wrap.appendChild(revBtn);
+    }
+
+    actionTd.appendChild(wrap);
+    tr.appendChild(actionTd);
+    body.appendChild(tr);
+  }
+}
+
+function renderRbacMatrix() {
+  const body = document.getElementById('rbac-matrix-body');
+  if (!body || !state.rbacMatrix?.roles) return;
+  body.replaceChildren();
+
+  const roles = ['admin', 'validator', 'auditor', 'member'];
+  const allPerms = [
+    'transfer',
+    'approve_loan',
+    'mine_block',
+    'manage_compliance',
+    'scale_cluster',
+    'governance_execute',
+    'manage_rbac',
+  ];
+
+  for (const perm of allPerms) {
+    const tr = document.createElement('tr');
+    appendCell(tr, perm, 'mono');
+    for (const role of roles) {
+      const has = (state.rbacMatrix.roles[role] || []).includes(perm);
+      appendCell(tr, has ? 'Diizinkan' : '—', has ? 'matrix-yes' : 'matrix-no');
+    }
+    body.appendChild(tr);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Interactive SVG Block Throughput Chart with Crosshair Tooltip
 // ---------------------------------------------------------------------------
@@ -1226,6 +1761,9 @@ const COMMANDS = [
   { label: 'Buka Deteksi Risiko & Anomali', hint: 'Navigasi', run: () => switchView('risiko') },
   { label: 'Buka Tujuan & Perencanaan Keuangan', hint: 'Navigasi', run: () => switchView('keuangan') },
   { label: 'Buka Kepatuhan PSD2 & GDPR', hint: 'Navigasi', run: () => switchView('kepatuhan') },
+  { label: 'Buka Tata Kelola DAO & Impact Vault', hint: 'Navigasi', run: () => switchView('tata-kelola') },
+  { label: 'Buka Swap Multi-Aset & Bridge', hint: 'Navigasi', run: () => switchView('jembatan') },
+  { label: 'Buka Identitas DID & Akses RBAC', hint: 'Navigasi', run: () => switchView('identitas') },
   { label: 'Buka Laboratorium Kriptografi', hint: 'Navigasi', run: () => switchView('kriptografi') },
   { label: 'Buka Skalabilitas & Cache AegisPi', hint: 'Navigasi', run: () => switchView('aegispi') },
   {
@@ -2460,6 +2998,166 @@ document.addEventListener('DOMContentLoaded', () => {
       await refreshAegis();
     } catch (err) {
       showInline('cache-msg', err.message, true);
+    }
+  });
+
+  // Manual Snapshot Persistence Save
+  document.getElementById('save-snapshot-btn')?.addEventListener('click', async () => {
+    try {
+      const res = await apiFetch('/api/system/save-snapshot', { method: 'POST' });
+      state.persistence = res;
+      renderPersistenceView();
+      showInline('persist-msg', res.message);
+      toast(res.message);
+    } catch (err) {
+      showInline('persist-msg', err.message, true);
+    }
+  });
+
+  // Governance DAO & Impact Vault
+  document.getElementById('proposal-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const prop = await apiFetch('/api/governance/proposals', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: document.getElementById('prop-title').value.trim(),
+          category: document.getElementById('prop-category').value,
+          quorum_required: Number(document.getElementById('prop-quorum').value),
+          proposer_address: document.getElementById('prop-proposer').value.trim(),
+          description: document.getElementById('prop-desc').value.trim(),
+        }),
+      });
+      showInline('proposal-msg', `Proposal #${prop.id} "${prop.title}" berhasil dipublikasikan.`);
+      toast(`Proposal #${prop.id} dibuka untuk voting.`);
+      document.getElementById('prop-title').value = '';
+      document.getElementById('prop-desc').value = '';
+      await refreshGovernance();
+    } catch (err) {
+      showInline('proposal-msg', err.message, true);
+    }
+  });
+
+  document.getElementById('stake-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch('/api/impact/stake', {
+        method: 'POST',
+        body: JSON.stringify({
+          pool_id: document.getElementById('stake-pool').value,
+          staker_address: document.getElementById('stake-address').value.trim(),
+          amount: Number(document.getElementById('stake-amount').value),
+        }),
+      });
+      showInline('stake-msg', res.message);
+      toast(res.message);
+      await refreshAllData();
+    } catch (err) {
+      showInline('stake-msg', err.message, true);
+    }
+  });
+
+  // Multi-Asset Atomic Swap & Cross-Chain Bridge
+  ['swap-from', 'swap-to', 'swap-amount'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('input', updateSwapQuote);
+    document.getElementById(id)?.addEventListener('change', updateSwapQuote);
+  });
+  document.getElementById('swap-address')?.addEventListener('input', renderActiveAssetBalances);
+
+  document.getElementById('swap-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch('/api/swap', {
+        method: 'POST',
+        body: JSON.stringify({
+          address: document.getElementById('swap-address').value.trim(),
+          from_asset: document.getElementById('swap-from').value,
+          to_asset: document.getElementById('swap-to').value,
+          amount: Number(document.getElementById('swap-amount').value),
+        }),
+      });
+      showInline('swap-msg', `${res.message} Hash resi: ${shortAddr(res.receipt.receipt_hash)}.`);
+      toast(res.message);
+      await refreshAllData();
+    } catch (err) {
+      showInline('swap-msg', err.message, true);
+    }
+  });
+
+  document.getElementById('bridge-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch('/api/bridge/initiate', {
+        method: 'POST',
+        body: JSON.stringify({
+          sender_address: document.getElementById('bridge-sender').value.trim(),
+          destination_chain: document.getElementById('bridge-chain').value,
+          destination_address: document.getElementById('bridge-dest').value.trim(),
+          amount: Number(document.getElementById('bridge-amount').value),
+        }),
+      });
+      showInline(
+        'bridge-msg',
+        `${res.message} Bukti hash: ${shortAddr(res.transfer.proof_hash)}.`
+      );
+      toast(res.message);
+      await refreshAllData();
+    } catch (err) {
+      showInline('bridge-msg', err.message, true);
+    }
+  });
+
+  // DID Registry & RBAC
+  document.getElementById('did-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch('/api/create-identity', {
+        method: 'POST',
+        body: JSON.stringify({
+          label: document.getElementById('did-label').value.trim(),
+          role: document.getElementById('did-role').value,
+        }),
+      });
+      document.getElementById('rbac-address').value = res.stellar_address;
+      showInline('did-msg', `DID diterbitkan: ${res.did} (peran: ${res.role}).`);
+      toast(`Identitas "${res.label}" berhasil diterbitkan.`);
+      document.getElementById('did-label').value = '';
+      await refreshIdentitiesAndRbac();
+    } catch (err) {
+      showInline('did-msg', err.message, true);
+    }
+  });
+
+  document.getElementById('rbac-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch('/api/rbac/assign', {
+        method: 'POST',
+        body: JSON.stringify({
+          address: document.getElementById('rbac-address').value.trim(),
+          role: document.getElementById('rbac-role').value,
+        }),
+      });
+      showInline('rbac-msg', res.message);
+      toast(res.message);
+      await refreshIdentitiesAndRbac();
+    } catch (err) {
+      showInline('rbac-msg', err.message, true);
+    }
+  });
+
+  document.getElementById('rbac-check-btn')?.addEventListener('click', async () => {
+    try {
+      const res = await apiFetch('/api/rbac/check', {
+        method: 'POST',
+        body: JSON.stringify({
+          address: document.getElementById('rbac-address').value.trim(),
+          permission: document.getElementById('rbac-perm').value,
+        }),
+      });
+      showInline('rbac-msg', res.message, !res.allowed);
+    } catch (err) {
+      showInline('rbac-msg', err.message, true);
     }
   });
 

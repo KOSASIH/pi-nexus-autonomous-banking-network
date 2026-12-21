@@ -79,10 +79,22 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
             <span class="sidebar-label">PSD2 &amp; GDPR</span>
           </button>
+          <button type="button" class="sidebar-item" data-nav="tata-kelola" title="Tata Kelola DAO & Impact Vault">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 4.5-9 4.5-9-4.5L12 3Z"/><path d="M5 10.5v5.5c0 2 3.1 3.5 7 3.5s7-1.5 7-3.5v-5.5"/></svg>
+            <span class="sidebar-label">Tata Kelola DAO</span>
+          </button>
+          <button type="button" class="sidebar-item" data-nav="jembatan" title="Swap & Bridge Lintas-Rantai">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m17 3 4 4-4 4"/><path d="M3 7h18"/><path d="m7 21-4-4 4-4"/><path d="M21 17H3"/></svg>
+            <span class="sidebar-label">Swap &amp; Bridge</span>
+          </button>
         </div>
 
         <div class="sidebar-group">
           <div class="sidebar-group-label">Sistem</div>
+          <button type="button" class="sidebar-item" data-nav="identitas" title="Identitas DID & RBAC">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+            <span class="sidebar-label">DID &amp; Akses</span>
+          </button>
           <button type="button" class="sidebar-item" data-nav="kriptografi" title="Kriptografi">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
             <span class="sidebar-label">Kriptografi</span>
@@ -996,6 +1008,361 @@
         </section>
 
         <!-- ================================================================
+             VIEW 8B: TATA KELOLA DAO & IMPACT INVESTING
+        ================================================================ -->
+        <section class="view" id="view-tata-kelola" data-view="tata-kelola">
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">Porting Governance, Voting &amp; ImpactInvestingContract</p>
+              <h1 class="section-title">Tata Kelola DAO &amp; Impact Vault</h1>
+              <p class="section-desc">
+                Ajukan proposal protokol dengan suara berbobot saldo PI, pantau ketercapaian kuorum, dan alokasikan dana ke pool investasi berdampak.
+              </p>
+            </div>
+          </div>
+
+          <div class="wallet-actions-grid" style="margin-top:0;">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Ajukan Proposal DAO</h2>
+              <form id="proposal-form" class="form-grid" style="margin-top:14px;">
+                <div class="field">
+                  <label for="prop-title">Judul Proposal</label>
+                  <input type="text" id="prop-title" placeholder="contoh: Upgrade Ambang Kuorum SCP" required>
+                </div>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="prop-category">Kategori</label>
+                    <select id="prop-category">
+                      <option value="Konsensus">Konsensus</option>
+                      <option value="Keamanan">Keamanan</option>
+                      <option value="Likuiditas">Likuiditas</option>
+                      <option value="Protokol">Protokol</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="prop-quorum">Kuorum Minimum (PI)</label>
+                    <input type="number" id="prop-quorum" min="1" step="1" value="1500" required>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="prop-proposer">Alamat Pengusul (G...)</label>
+                  <input type="text" id="prop-proposer" class="mono" placeholder="G..." required>
+                </div>
+                <div class="field">
+                  <label for="prop-desc">Ringkasan Proposal</label>
+                  <textarea id="prop-desc" rows="2" placeholder="Jelaskan dampak dan tujuan perubahan protokol..." required></textarea>
+                </div>
+                <button type="submit" class="btn btn-primary">Publikasikan Proposal</button>
+              </form>
+              <div id="proposal-msg" class="inline-msg" hidden></div>
+            </div>
+
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Tanam Dana ke Impact Vault</h2>
+              <form id="stake-form" class="form-grid" style="margin-top:14px;">
+                <div class="field">
+                  <label for="stake-pool">Pilih Pool Dampak</label>
+                  <select id="stake-pool">
+                    <option value="pool-green-node">Energi Hijau Validator (7,2% APY)</option>
+                    <option value="pool-quantum-crypto">Riset Kriptografi Kuantum (9,4% APY)</option>
+                    <option value="pool-orbit-liquidity">Likuiditas Lintas-Orbit (5,8% APY)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="stake-address">Akun Penyetor (G...)</label>
+                  <input type="text" id="stake-address" class="mono" placeholder="G..." required>
+                </div>
+                <div class="field">
+                  <label for="stake-amount">Nominal (PI)</label>
+                  <input type="number" id="stake-amount" min="1" step="0.01" value="100" required>
+                </div>
+                <button type="submit" class="btn btn-primary">Stake ke Impact Vault</button>
+              </form>
+              <div id="stake-msg" class="inline-msg" hidden></div>
+            </div>
+          </div>
+
+          <div class="section-block panel">
+            <h2 class="section-title" style="font-size:1.15rem; margin-bottom:14px;">Katalog Impact Vault</h2>
+            <div class="pool-grid" id="impact-pools-grid"></div>
+          </div>
+
+          <div class="section-block panel">
+            <h2 class="section-title" style="font-size:1.15rem; margin-bottom:6px;">Proposal Tata Kelola Aktif</h2>
+            <p class="section-desc" style="font-size:0.84rem; margin-bottom:8px;">
+              Pemungutan suara menggunakan saldo akun aktif saat ini sebagai bobot suara.
+            </p>
+            <div id="proposals-list"></div>
+          </div>
+
+          <div class="section-block panel">
+            <h2 class="section-title" style="font-size:1.15rem; margin-bottom:12px;">Posisi Staking Impact Vault</h2>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Pool</th>
+                    <th>Pemilik</th>
+                    <th class="num">Nominal</th>
+                    <th>Status</th>
+                    <th>Tindakan</th>
+                  </tr>
+                </thead>
+                <tbody id="stakes-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW 8C: SWAP MULTI-ASET & JEMBATAN LINTAS-RANTAI
+        ================================================================ -->
+        <section class="view" id="view-jembatan" data-view="jembatan">
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">Porting TokenSwap &amp; CrossChainBridge</p>
+              <h1 class="section-title">Swap Multi-Aset &amp; Bridge</h1>
+              <p class="section-desc">
+                Tukar saldo PI, USD, dan ETH secara atomik dengan biaya transparan 0,15%, atau kirim transfer lintas-rantai dengan bukti hash SHA-256.
+              </p>
+            </div>
+          </div>
+
+          <div class="asset-strip" aria-label="Saldo multi-aset akun aktif">
+            <div class="asset-cell">
+              <div class="kpi-label">Saldo PI (Akun Aktif)</div>
+              <div class="kpi-value" style="font-size:1.35rem;"><span id="asset-bal-pi">-</span><span class="kpi-unit">PI</span></div>
+            </div>
+            <div class="asset-cell">
+              <div class="kpi-label">Saldo USD (Akun Aktif)</div>
+              <div class="kpi-value" style="font-size:1.35rem;"><span id="asset-bal-usd">-</span><span class="kpi-unit">USD</span></div>
+            </div>
+            <div class="asset-cell">
+              <div class="kpi-label">Saldo ETH (Akun Aktif)</div>
+              <div class="kpi-value" style="font-size:1.35rem;"><span id="asset-bal-eth">-</span><span class="kpi-unit">ETH</span></div>
+            </div>
+          </div>
+
+          <div class="wallet-actions-grid" style="margin-top:0;">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Atomic Token Swap</h2>
+              <form id="swap-form" class="form-grid" style="margin-top:14px;">
+                <div class="field">
+                  <label for="swap-address">Akun Dompet (G...)</label>
+                  <input type="text" id="swap-address" class="mono" placeholder="G..." required>
+                </div>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="swap-from">Dari Aset</label>
+                    <select id="swap-from">
+                      <option value="PI">PI</option>
+                      <option value="USD">USD</option>
+                      <option value="ETH">ETH</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="swap-to">Ke Aset</label>
+                    <select id="swap-to">
+                      <option value="USD">USD</option>
+                      <option value="PI">PI</option>
+                      <option value="ETH">ETH</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="swap-amount">Nominal Tukar</label>
+                  <input type="number" id="swap-amount" min="0.0001" step="0.0001" value="50" required>
+                </div>
+                <div id="swap-quote-preview" class="text-muted mono" style="font-size:0.82rem;">Estimasi hasil: -</div>
+                <button type="submit" class="btn btn-primary">Eksekusi Swap</button>
+              </form>
+              <div id="swap-msg" class="inline-msg" hidden></div>
+            </div>
+
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Jembatan Lintas-Rantai</h2>
+              <form id="bridge-form" class="form-grid" style="margin-top:14px;">
+                <div class="field">
+                  <label for="bridge-sender">Alamat Pengirim (G...)</label>
+                  <input type="text" id="bridge-sender" class="mono" placeholder="G..." required>
+                </div>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="bridge-chain">Jaringan Tujuan</label>
+                    <select id="bridge-chain">
+                      <option value="Stellar Mainnet">Stellar Mainnet</option>
+                      <option value="Pi Network">Pi Network</option>
+                      <option value="Ethereum L2">Ethereum L2</option>
+                      <option value="Cosmos IBC">Cosmos IBC</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="bridge-amount">Nominal (PI)</label>
+                    <input type="number" id="bridge-amount" min="1" step="0.01" value="75" required>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="bridge-dest">Alamat Penerima Tujuan</label>
+                  <input type="text" id="bridge-dest" class="mono" placeholder="G... / 0x... / cosmos1..." required>
+                </div>
+                <button type="submit" class="btn btn-primary">Inisiasi Bridge (biaya 0,30%)</button>
+              </form>
+              <div id="bridge-msg" class="inline-msg" hidden></div>
+            </div>
+          </div>
+
+          <div class="section-block panel">
+            <h2 class="section-title" style="font-size:1.15rem; margin-bottom:12px;">Riwayat Transfer Bridge</h2>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Jaringan</th>
+                    <th>Bukti Hash</th>
+                    <th class="num">Bersih</th>
+                    <th>Status</th>
+                    <th>Tindakan</th>
+                  </tr>
+                </thead>
+                <tbody id="bridge-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="section-block panel">
+            <h2 class="section-title" style="font-size:1.15rem; margin-bottom:12px;">Riwayat Swap Atomik</h2>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Pasangan</th>
+                    <th class="num">Masuk</th>
+                    <th class="num">Keluar</th>
+                    <th>Hash Resi</th>
+                  </tr>
+                </thead>
+                <tbody id="swap-history-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW 8D: IDENTITAS DID STELLAR & KONTROL AKSES (RBAC)
+        ================================================================ -->
+        <section class="view" id="view-identitas" data-view="identitas">
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">Porting AccessControl &amp; Identity Verification</p>
+              <h1 class="section-title">Identitas DID &amp; Akses RBAC</h1>
+              <p class="section-desc">
+                Terbitkan identitas terdesentralisasi did:stellar:G... dengan bukti tanda tangan Ed25519 asli dan kelola matriks hak akses berbasis peran.
+              </p>
+            </div>
+          </div>
+
+          <div class="wallet-actions-grid" style="margin-top:0;">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Terbitkan Identitas DID Baru</h2>
+              <form id="did-form" class="form-grid" style="margin-top:14px;">
+                <div class="field">
+                  <label for="did-label">Nama / Label Identitas</label>
+                  <input type="text" id="did-label" placeholder="contoh: Auditor Keamanan APAC" required>
+                </div>
+                <div class="field">
+                  <label for="did-role">Peran Awal (RBAC)</label>
+                  <select id="did-role">
+                    <option value="member">member</option>
+                    <option value="validator">validator</option>
+                    <option value="auditor">auditor</option>
+                    <option value="admin">admin</option>
+                  </select>
+                </div>
+                <button type="submit" class="btn btn-primary">Terbitkan did:stellar</button>
+              </form>
+              <div id="did-msg" class="inline-msg" hidden></div>
+            </div>
+
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Kelola &amp; Uji Hak Akses RBAC</h2>
+              <form id="rbac-form" class="form-grid" style="margin-top:14px;">
+                <div class="field">
+                  <label for="rbac-address">Alamat Stellar (G...)</label>
+                  <input type="text" id="rbac-address" class="mono" placeholder="G..." required>
+                </div>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="rbac-role">Peran</label>
+                    <select id="rbac-role">
+                      <option value="member">member</option>
+                      <option value="validator">validator</option>
+                      <option value="auditor">auditor</option>
+                      <option value="admin">admin</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="rbac-perm">Uji Hak Akses</label>
+                    <select id="rbac-perm">
+                      <option value="transfer">transfer</option>
+                      <option value="approve_loan">approve_loan</option>
+                      <option value="mine_block">mine_block</option>
+                      <option value="manage_compliance">manage_compliance</option>
+                      <option value="scale_cluster">scale_cluster</option>
+                      <option value="governance_execute">governance_execute</option>
+                      <option value="manage_rbac">manage_rbac</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="toolbar-group">
+                  <button type="submit" class="btn btn-primary btn-sm">Tetapkan Peran</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="rbac-check-btn">Uji Izin</button>
+                </div>
+              </form>
+              <div id="rbac-msg" class="inline-msg" hidden></div>
+            </div>
+          </div>
+
+          <div class="section-block panel">
+            <h2 class="section-title" style="font-size:1.15rem; margin-bottom:12px;">Registri Identitas DID Stellar</h2>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Label</th>
+                    <th>DID</th>
+                    <th>Peran</th>
+                    <th>Status</th>
+                    <th>Tindakan</th>
+                  </tr>
+                </thead>
+                <tbody id="did-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="section-block panel">
+            <h2 class="section-title" style="font-size:1.15rem; margin-bottom:12px;">Matriks Hak Akses Peran</h2>
+            <div class="table-wrap">
+              <table class="data-table" id="rbac-matrix-table">
+                <thead>
+                  <tr>
+                    <th>Hak Akses</th>
+                    <th>admin</th>
+                    <th>validator</th>
+                    <th>auditor</th>
+                    <th>member</th>
+                  </tr>
+                </thead>
+                <tbody id="rbac-matrix-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
              VIEW 9: KRIPTOGRAFI
         ================================================================ -->
         <section class="view" id="view-kriptografi" data-view="kriptografi">
@@ -1169,6 +1536,37 @@
                 </table>
               </div>
             </div>
+          </div>
+
+          <div class="section-block panel">
+            <div class="section-header" style="margin-bottom:12px;">
+              <div>
+                <h2 class="section-title" style="font-size:1.15rem;">Persistensi Snapshot Disk</h2>
+                <p class="section-desc" style="font-size:0.84rem;">
+                  Seluruh rekening, transaksi, blok, proposal DAO, bridge, dan DID otomatis tersimpan atomik ke berkas snapshot sehingga aman saat server dimulai ulang.
+                </p>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" id="save-snapshot-btn">Simpan Snapshot</button>
+            </div>
+            <div class="byte-grid">
+              <div>
+                <div class="byte-item-label">Lokasi Snapshot</div>
+                <div class="byte-item-val" id="persist-path">data/pinexus-state.json</div>
+              </div>
+              <div>
+                <div class="byte-item-label">Ukuran Berkas</div>
+                <div class="byte-item-val" id="persist-size">-</div>
+              </div>
+              <div>
+                <div class="byte-item-label">Total Penyimpanan</div>
+                <div class="byte-item-val" id="persist-count">-</div>
+              </div>
+              <div>
+                <div class="byte-item-label">Dipulihkan dari Disk</div>
+                <div class="byte-item-val" id="persist-restored">-</div>
+              </div>
+            </div>
+            <div id="persist-msg" class="inline-msg" hidden></div>
           </div>
         </section>
       </main>

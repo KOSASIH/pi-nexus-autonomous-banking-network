@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -21,6 +22,21 @@ const JWT_SECRET =
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
+
+// Automatic atomic snapshot scheduling on any successful state mutation
+app.use((req, res, next) => {
+  if (
+    (req.method === 'POST' || req.method === 'PUT' || req.method === 'DELETE' || req.method === 'PATCH') &&
+    !req.path.startsWith('/api/system/save-snapshot')
+  ) {
+    res.on('finish', () => {
+      if (res.statusCode < 400 && typeof scheduleSnapshotSave === 'function') {
+        scheduleSnapshotSave();
+      }
+    });
+  }
+  next();
+});
 
 // ---------------------------------------------------------------------------
 // In-memory state (replaces Python SQLAlchemy / MongoDB / Web3 backends)
@@ -157,8 +173,23 @@ function sanitizeUser(user) {
   };
 }
 
+function ensureAssetBalances(account) {
+  if (!account.balances || typeof account.balances !== 'object') {
+    account.balances = { PI: Number(account.balance) || 0, USD: 0, ETH: 0 };
+  }
+  account.balances.PI = Number(account.balance) || 0;
+  if (!Number.isFinite(Number(account.balances.USD))) account.balances.USD = 0;
+  if (!Number.isFinite(Number(account.balances.ETH))) account.balances.ETH = 0;
+  return {
+    PI: Number(Number(account.balances.PI).toFixed(4)),
+    USD: Number(Number(account.balances.USD).toFixed(2)),
+    ETH: Number(Number(account.balances.ETH).toFixed(6)),
+  };
+}
+
 function sanitizeAccount(account) {
   const currency = currencies.find((c) => c.id === account.currency_id) || currencies[0];
+  const balances = ensureAssetBalances(account);
   return {
     id: account.id,
     user_id: account.user_id ?? null,
@@ -166,7 +197,8 @@ function sanitizeAccount(account) {
     username: account.username,
     address: account.address,
     wallet_address: account.wallet_address,
-    balance: Number(account.balance.toFixed(4)),
+    balance: balances.PI,
+    balances,
     currency: currency.symbol,
     currency_id: currency.id,
     created_at: account.created_at,
@@ -319,6 +351,19 @@ function seedInitialData() {
 }
 
 seedInitialData();
+
+// Initialize extra multi-asset balances for seeded accounts
+for (const acc of accountsById.values()) {
+  if (acc.user_identity === 'pinexus-treasury') {
+    acc.balances = { PI: acc.balance, USD: 250000, ETH: 120 };
+  } else if (acc.user_identity === 'quantum-member') {
+    acc.balances = { PI: acc.balance, USD: 850, ETH: 0.75 };
+  } else if (acc.user_identity === 'meridian-desk') {
+    acc.balances = { PI: acc.balance, USD: 12400, ETH: 4.2 };
+  } else {
+    ensureAssetBalances(acc);
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Auth middleware
@@ -1617,14 +1662,818 @@ app.post('/api/blockchain/sync', (_req, res) => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// Upgrade Suite: Governance DAO, Impact Investing, Multi-Asset Swap,
+// Cross-Chain Bridge, DID Registry (Ed25519), RBAC & Atomic JSON Persistence
+// ---------------------------------------------------------------------------
+let nextProposalId = 1;
+let nextStakeId = 1;
+let nextSwapId = 1;
+let nextBridgeId = 1;
+let nextDidId = 1;
+
+const proposals = [];
+const impactPools = [
+  {
+    id: 'pool-green-node',
+    name: 'Energi Hijau Validator',
+    category: 'Energi Terbarukan',
+    apy_bps: 720,
+    total_staked: 1850,
+    description: 'Pendanaan panel surya dan pendinginan efisien untuk node validator regional.',
+  },
+  {
+    id: 'pool-quantum-crypto',
+    name: 'Riset Kriptografi Kuantum',
+    category: 'Keamanan Jaringan',
+    apy_bps: 940,
+    total_staked: 3200,
+    description: 'Hibah pengujian algoritma tanda tangan pasca-kuantum dan audit StrKey.',
+  },
+  {
+    id: 'pool-orbit-liquidity',
+    name: 'Likuiditas Lintas-Orbit',
+    category: 'Interoperabilitas',
+    apy_bps: 580,
+    total_staked: 4120,
+    description: 'Cadangan penyelesaian bridge antar jaringan Stellar, Pi, dan Ethereum L2.',
+  },
+];
+const impactStakes = [];
+const swapHistory = [];
+const bridgeTransfers = [];
+const didIdentities = [];
+
+const RBAC_PERMISSIONS = {
+  admin: [
+    'transfer',
+    'approve_loan',
+    'mine_block',
+    'manage_compliance',
+    'scale_cluster',
+    'governance_execute',
+    'manage_rbac',
+  ],
+  validator: ['transfer', 'mine_block', 'governance_execute'],
+  auditor: ['manage_compliance'],
+  member: ['transfer'],
+};
+const rbacAssignments = new Map(); // address -> role
+
+function issueDidRecord(label, role = 'member') {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const spkiDer = publicKey.export({ type: 'spki', format: 'der' });
+  const spkiPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+  const rawKey = spkiDer.subarray(spkiDer.length - 32);
+  const stellarAddress = encodeStellarPublicKey(rawKey);
+  const did = `did:stellar:${stellarAddress}`;
+  const issuedAt = new Date().toISOString();
+  const claim = JSON.stringify({ did, label, role, issued_at: issuedAt });
+  const signatureHex = crypto.sign(null, Buffer.from(claim, 'utf8'), privateKey).toString('hex');
+
+  const record = {
+    id: nextDidId++,
+    did,
+    label,
+    role: RBAC_PERMISSIONS[role] ? role : 'member',
+    stellar_address: stellarAddress,
+    public_key_spki_pem: spkiPem,
+    claim_payload: claim,
+    signature_hex: signatureHex,
+    status: 'active',
+    issued_at: issuedAt,
+  };
+  didIdentities.push(record);
+  rbacAssignments.set(stellarAddress, record.role);
+  return record;
+}
+
+function seedUpgradeData() {
+  const seedList = Array.from(accountsById.values());
+  const treasury = seedList[0];
+  const member = seedList[1];
+  const meridian = seedList[2];
+
+  if (proposals.length === 0 && member && meridian) {
+    proposals.push({
+      id: nextProposalId++,
+      title: 'Penyesuaian Ambang Kuorum Node Asia-Pasifik',
+      category: 'Konsensus',
+      description: 'Menambah slot validator cadangan di wilayah ap-southeast-1 untuk latensi lebih rendah.',
+      proposer_address: meridian.address,
+      quorum_required: 2000,
+      votes_for: 4820.25,
+      votes_against: 0,
+      voters: { [meridian.address]: { support: true, weight: 4820.25 } },
+      status: 'active',
+      created_at: new Date().toISOString(),
+    });
+    proposals.push({
+      id: nextProposalId++,
+      title: 'Alokasi Hibah Audit Keamanan StrKey v2',
+      category: 'Keamanan',
+      description: 'Mengalokasikan 500 PI dari kas untuk tinjauan formal implementasi CRC16-XModem dan Ed25519.',
+      proposer_address: member.address,
+      quorum_required: 1000,
+      votes_for: 1250.5,
+      votes_against: 0,
+      voters: { [member.address]: { support: true, weight: 1250.5 } },
+      status: 'active',
+      created_at: new Date().toISOString(),
+    });
+  }
+
+  if (impactStakes.length === 0 && member) {
+    impactStakes.push({
+      id: nextStakeId++,
+      pool_id: 'pool-green-node',
+      pool_name: 'Energi Hijau Validator',
+      staker_address: member.address,
+      amount: 250,
+      apy_bps: 720,
+      status: 'active',
+      staked_at: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString(),
+    });
+  }
+
+  if (bridgeTransfers.length === 0 && meridian) {
+    const ts = new Date().toISOString();
+    bridgeTransfers.push({
+      id: nextBridgeId++,
+      sender_address: meridian.address,
+      destination_chain: 'Stellar Mainnet',
+      destination_address: generateStellarAddress('stellar-mainnet-target-seed'),
+      amount: 320,
+      fee: 0.96,
+      net_amount: 319.04,
+      proof_hash: sha256(`bridge:seed:${meridian.address}:320:${ts}`),
+      merkle_root: sha256(`merkle:bridge:seed:${ts}`),
+      status: 'relayed',
+      created_at: ts,
+    });
+  }
+
+  if (didIdentities.length === 0) {
+    issueDidRecord('Pi Nexus Core Admin', 'admin');
+    issueDidRecord('Quantum Compliance Officer', 'auditor');
+  }
+
+  if (treasury && !rbacAssignments.has(treasury.address)) rbacAssignments.set(treasury.address, 'admin');
+  if (meridian && !rbacAssignments.has(meridian.address)) rbacAssignments.set(meridian.address, 'validator');
+  if (member && !rbacAssignments.has(member.address)) rbacAssignments.set(member.address, 'member');
+}
+
+// Atomic JSON Snapshot Persistence
+const SNAPSHOT_DIR = path.join(__dirname, 'data');
+const SNAPSHOT_PATH = path.join(SNAPSHOT_DIR, 'pinexus-state.json');
+const persistenceMeta = {
+  path: 'data/pinexus-state.json',
+  enabled: true,
+  last_saved_at: null,
+  size_bytes: 0,
+  save_count: 0,
+  restored_from_disk: false,
+};
+let saveTimer = null;
+
+function serializeState() {
+  return {
+    version: 2,
+    saved_at: new Date().toISOString(),
+    counters: {
+      nextUserId,
+      nextAccountId,
+      nextTxId,
+      nextLoanId,
+      nextEscrowId,
+      nextGoalId,
+      nextProposalId,
+      nextStakeId,
+      nextSwapId,
+      nextBridgeId,
+      nextDidId,
+    },
+    users: Array.from(users.entries()),
+    accounts: Array.from(accountsById.entries()),
+    transactions,
+    nodes: Array.from(nodes.entries()),
+    blocks,
+    loans,
+    escrows,
+    financialGoals,
+    complianceAuditLog,
+    gdprConsents: Array.from(gdprConsents.entries()),
+    gdprUserData: Array.from(gdprUserData.entries()),
+    psd2Tokens: Array.from(psd2Tokens.entries()),
+    psd2Payments,
+    aegisCache: Array.from(aegisCache.entries()),
+    aegisState,
+    proposals,
+    impactPools,
+    impactStakes,
+    swapHistory,
+    bridgeTransfers,
+    didIdentities,
+    rbacAssignments: Array.from(rbacAssignments.entries()),
+  };
+}
+
+function saveSnapshotNow() {
+  try {
+    fs.mkdirSync(SNAPSHOT_DIR, { recursive: true });
+    const raw = JSON.stringify(serializeState());
+    const tmp = `${SNAPSHOT_PATH}.tmp`;
+    fs.writeFileSync(tmp, raw, 'utf8');
+    fs.renameSync(tmp, SNAPSHOT_PATH);
+    persistenceMeta.last_saved_at = new Date().toISOString();
+    persistenceMeta.size_bytes = Buffer.byteLength(raw, 'utf8');
+    persistenceMeta.save_count += 1;
+    return true;
+  } catch (err) {
+    console.error('[snapshot save error]', err.message);
+    return false;
+  }
+}
+
+function scheduleSnapshotSave() {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    saveSnapshotNow();
+  }, 120);
+}
+
+function loadSnapshotIfExists() {
+  try {
+    if (!fs.existsSync(SNAPSHOT_PATH)) return false;
+    const raw = fs.readFileSync(SNAPSHOT_PATH, 'utf8');
+    const data = JSON.parse(raw);
+    if (!data || !Array.isArray(data.accounts) || data.accounts.length === 0) return false;
+
+    const c = data.counters || {};
+    if (c.nextUserId) nextUserId = c.nextUserId;
+    if (c.nextAccountId) nextAccountId = c.nextAccountId;
+    if (c.nextTxId) nextTxId = c.nextTxId;
+    if (c.nextLoanId) nextLoanId = c.nextLoanId;
+    if (c.nextEscrowId) nextEscrowId = c.nextEscrowId;
+    if (c.nextGoalId) nextGoalId = c.nextGoalId;
+    if (c.nextProposalId) nextProposalId = c.nextProposalId;
+    if (c.nextStakeId) nextStakeId = c.nextStakeId;
+    if (c.nextSwapId) nextSwapId = c.nextSwapId;
+    if (c.nextBridgeId) nextBridgeId = c.nextBridgeId;
+    if (c.nextDidId) nextDidId = c.nextDidId;
+
+    users.clear();
+    usersByEmail.clear();
+    usersByUsername.clear();
+    for (const [id, user] of data.users || []) {
+      users.set(id, user);
+      if (user.email) usersByEmail.set(user.email, id);
+      if (user.username) usersByUsername.set(user.username.toLowerCase(), id);
+    }
+
+    accountsById.clear();
+    accountsByAddress.clear();
+    for (const [id, acc] of data.accounts || []) {
+      ensureAssetBalances(acc);
+      accountsById.set(id, acc);
+      accountsByAddress.set(acc.address, acc);
+    }
+
+    const replaceArr = (target, src) => {
+      if (Array.isArray(src)) {
+        target.length = 0;
+        target.push(...src);
+      }
+    };
+    const replaceMap = (target, src) => {
+      if (Array.isArray(src)) {
+        target.clear();
+        for (const [k, v] of src) target.set(k, v);
+      }
+    };
+
+    replaceArr(transactions, data.transactions);
+    replaceMap(nodes, data.nodes);
+    replaceArr(blocks, data.blocks);
+    replaceArr(loans, data.loans);
+    replaceArr(escrows, data.escrows);
+    replaceArr(financialGoals, data.financialGoals);
+    replaceArr(complianceAuditLog, data.complianceAuditLog);
+    replaceMap(gdprConsents, data.gdprConsents);
+    replaceMap(gdprUserData, data.gdprUserData);
+    replaceMap(psd2Tokens, data.psd2Tokens);
+    replaceArr(psd2Payments, data.psd2Payments);
+    replaceMap(aegisCache, data.aegisCache);
+    if (data.aegisState) Object.assign(aegisState, data.aegisState);
+    replaceArr(proposals, data.proposals);
+    if (Array.isArray(data.impactPools) && data.impactPools.length > 0) {
+      replaceArr(impactPools, data.impactPools);
+    }
+    replaceArr(impactStakes, data.impactStakes);
+    replaceArr(swapHistory, data.swapHistory);
+    replaceArr(bridgeTransfers, data.bridgeTransfers);
+    replaceArr(didIdentities, data.didIdentities);
+    replaceMap(rbacAssignments, data.rbacAssignments);
+
+    persistenceMeta.restored_from_disk = true;
+    persistenceMeta.last_saved_at = data.saved_at || new Date().toISOString();
+    persistenceMeta.size_bytes = Buffer.byteLength(raw, 'utf8');
+    return true;
+  } catch (err) {
+    console.error('[snapshot load error]', err.message);
+    return false;
+  }
+}
+
+const didRestore = loadSnapshotIfExists();
+if (!didRestore) {
+  seedUpgradeData();
+  saveSnapshotNow();
+} else if (proposals.length === 0 || didIdentities.length === 0) {
+  seedUpgradeData();
+  saveSnapshotNow();
+}
+
+// 7. Governance DAO (governance.py & voting_contract.sol)
+app.get('/api/governance/proposals', (_req, res) => {
+  return res.json([...proposals].reverse());
+});
+
+app.post('/api/governance/proposals', (req, res) => {
+  const title = String(req.body?.title || '').trim();
+  const category = String(req.body?.category || 'Protokol').trim();
+  const description = String(req.body?.description || '').trim();
+  const proposerAddress = String(req.body?.proposer_address || '').trim();
+  const quorumRequired = Number(req.body?.quorum_required) || 1000;
+
+  if (!title || !description) {
+    return res.status(400).json({ error: 'Judul dan deskripsi proposal wajib diisi.' });
+  }
+  if (!isValidStellarAddress(proposerAddress) || !accountsByAddress.has(proposerAddress)) {
+    return res.status(400).json({ error: 'Alamat pengusul harus akun Stellar SCP terdaftar.' });
+  }
+  if (!Number.isFinite(quorumRequired) || quorumRequired <= 0) {
+    return res.status(400).json({ error: 'Ambang kuorum harus lebih dari 0 PI.' });
+  }
+
+  const proposal = {
+    id: nextProposalId++,
+    title,
+    category,
+    description,
+    proposer_address: proposerAddress,
+    quorum_required: quorumRequired,
+    votes_for: 0,
+    votes_against: 0,
+    voters: {},
+    status: 'active',
+    created_at: new Date().toISOString(),
+  };
+  proposals.push(proposal);
+  return res.status(201).json(proposal);
+});
+
+app.post('/api/governance/proposals/:id/vote', (req, res) => {
+  const id = Number(req.params.id);
+  const proposal = proposals.find((p) => p.id === id);
+  if (!proposal) return res.status(404).json({ error: 'Proposal tidak ditemukan.' });
+  if (proposal.status !== 'active') {
+    return res.status(400).json({ error: `Proposal sudah berstatus ${proposal.status}.` });
+  }
+
+  const voterAddress = String(req.body?.voter_address || '').trim();
+  const support = Boolean(req.body?.support);
+  const acc = accountsByAddress.get(voterAddress);
+  if (!acc) return res.status(404).json({ error: 'Akun pemilih tidak ditemukan.' });
+  if (proposal.voters[voterAddress]) {
+    return res.status(409).json({ error: 'Akun ini sudah memberikan suara pada proposal tersebut.' });
+  }
+
+  const weight = Math.max(1, Number(acc.balance.toFixed(2)));
+  proposal.voters[voterAddress] = { support, weight };
+  if (support) proposal.votes_for = Number((proposal.votes_for + weight).toFixed(2));
+  else proposal.votes_against = Number((proposal.votes_against + weight).toFixed(2));
+
+  return res.json({
+    message: `Suara ${support ? 'Setuju' : 'Tolak'} tercatat dengan bobot ${weight} PI.`,
+    proposal,
+  });
+});
+
+app.post('/api/governance/proposals/:id/execute', (req, res) => {
+  const id = Number(req.params.id);
+  const proposal = proposals.find((p) => p.id === id);
+  if (!proposal) return res.status(404).json({ error: 'Proposal tidak ditemukan.' });
+  if (proposal.status !== 'active') {
+    return res.status(400).json({ error: 'Proposal sudah diselesaikan sebelumnya.' });
+  }
+
+  const totalVotes = proposal.votes_for + proposal.votes_against;
+  if (totalVotes < proposal.quorum_required) {
+    return res.status(400).json({
+      error: `Kuorum belum tercapai (${totalVotes.toFixed(2)} / ${proposal.quorum_required} PI).`,
+    });
+  }
+
+  proposal.status = proposal.votes_for > proposal.votes_against ? 'executed' : 'rejected';
+  proposal.resolved_at = new Date().toISOString();
+  logCompliance('DAO', `Proposal #${proposal.id} ${proposal.status}`, proposal.title);
+  return res.json({
+    message:
+      proposal.status === 'executed'
+        ? `Proposal #${proposal.id} lolos kuorum dan dieksekusi.`
+        : `Proposal #${proposal.id} ditolak mayoritas suara.`,
+    proposal,
+  });
+});
+
+// 8. Impact Investing Vaults (ImpactInvestingContract.sol)
+app.get('/api/impact/pools', (_req, res) => {
+  return res.json({
+    pools: impactPools,
+    stakes: [...impactStakes].reverse(),
+  });
+});
+
+app.post('/api/impact/stake', (req, res) => {
+  const poolId = String(req.body?.pool_id || '').trim();
+  const stakerAddress = String(req.body?.staker_address || '').trim();
+  const amount = Number(req.body?.amount);
+
+  const pool = impactPools.find((p) => p.id === poolId);
+  if (!pool) return res.status(404).json({ error: 'Pool dampak tidak ditemukan.' });
+  const acc = accountsByAddress.get(stakerAddress);
+  if (!acc) return res.status(404).json({ error: 'Akun Stellar SCP tidak ditemukan.' });
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return res.status(400).json({ error: 'Nominal staking harus lebih dari 0.' });
+  }
+  if (acc.balance < amount) {
+    return res.status(400).json({ error: 'Saldo PI tidak mencukupi.' });
+  }
+
+  acc.balance -= amount;
+  ensureAssetBalances(acc);
+  pool.total_staked = Number((pool.total_staked + amount).toFixed(4));
+
+  const stake = {
+    id: nextStakeId++,
+    pool_id: pool.id,
+    pool_name: pool.name,
+    staker_address: acc.address,
+    amount,
+    apy_bps: pool.apy_bps,
+    status: 'active',
+    staked_at: new Date().toISOString(),
+  };
+  impactStakes.push(stake);
+
+  const ts = stake.staked_at;
+  transactions.push({
+    id: nextTxId++,
+    sender_id: acc.id,
+    sender_address: acc.address,
+    receiver_id: null,
+    receiver_address: `IMPACT_${pool.id.toUpperCase()}`,
+    amount,
+    currency_id: 1,
+    currency: 'PI',
+    memo: `Staking Impact Vault: ${pool.name}`,
+    status: 'pending',
+    timestamp: ts,
+    tx_hash: sha256(`stake:${stake.id}:${acc.address}:${pool.id}:${amount}:${ts}`),
+  });
+
+  return res.status(201).json({ message: `Staking ${amount} PI ke ${pool.name} berhasil.`, stake });
+});
+
+app.post('/api/impact/redeem', (req, res) => {
+  const stakeId = Number(req.body?.stake_id);
+  const stake = impactStakes.find((s) => s.id === stakeId);
+  if (!stake) return res.status(404).json({ error: 'Posisi staking tidak ditemukan.' });
+  if (stake.status !== 'active') {
+    return res.status(400).json({ error: 'Posisi staking sudah dicairkan.' });
+  }
+  const acc = accountsByAddress.get(stake.staker_address);
+  if (!acc) return res.status(404).json({ error: 'Akun pemilik tidak ditemukan.' });
+
+  const days = Math.max(1, (Date.now() - new Date(stake.staked_at).getTime()) / (1000 * 60 * 60 * 24));
+  const yieldAmount = Number((stake.amount * (stake.apy_bps / 10000) * (days / 365)).toFixed(4));
+  const totalReturn = Number((stake.amount + yieldAmount).toFixed(4));
+
+  acc.balance += totalReturn;
+  ensureAssetBalances(acc);
+  const pool = impactPools.find((p) => p.id === stake.pool_id);
+  if (pool) pool.total_staked = Math.max(0, Number((pool.total_staked - stake.amount).toFixed(4)));
+
+  stake.status = 'redeemed';
+  stake.yield_earned = yieldAmount;
+  stake.redeemed_at = new Date().toISOString();
+
+  return res.json({
+    message: `Dicairkan ${totalReturn} PI (pokok ${stake.amount} + imbal hasil ${yieldAmount} PI).`,
+    stake,
+  });
+});
+
+// 9. Multi-Asset Atomic Swap & Cross-Chain Bridge (token_swap.py & cross_chain_bridge.py)
+app.get('/api/accounts/:address/assets', (req, res) => {
+  const acc = accountsByAddress.get(String(req.params.address || '').trim());
+  if (!acc) return res.status(404).json({ error: 'Akun tidak ditemukan.' });
+  return res.json({
+    address: acc.address,
+    user_identity: acc.user_identity,
+    balances: ensureAssetBalances(acc),
+  });
+});
+
+app.get('/api/swap/history', (_req, res) => {
+  return res.json([...swapHistory].reverse());
+});
+
+app.post('/api/swap', (req, res) => {
+  const address = String(req.body?.address || '').trim();
+  const fromAsset = String(req.body?.from_asset || '').toUpperCase();
+  const toAsset = String(req.body?.to_asset || '').toUpperCase();
+  const amount = Number(req.body?.amount);
+
+  const acc = accountsByAddress.get(address);
+  if (!acc) return res.status(404).json({ error: 'Akun Stellar SCP tidak ditemukan.' });
+  const fromCur = currencies.find((c) => c.symbol === fromAsset);
+  const toCur = currencies.find((c) => c.symbol === toAsset);
+  if (!fromCur || !toCur || fromAsset === toAsset) {
+    return res.status(400).json({ error: 'Pasangan aset swap tidak valid.' });
+  }
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return res.status(400).json({ error: 'Nominal swap harus lebih dari 0.' });
+  }
+
+  ensureAssetBalances(acc);
+  const avail = Number(acc.balances[fromAsset] || 0);
+  if (avail < amount) {
+    return res.status(400).json({ error: `Saldo ${fromAsset} tidak mencukupi (tersedia ${avail}).` });
+  }
+
+  const feeRate = 0.0015; // 0.15%
+  const fee = amount * feeRate;
+  const netInput = amount - fee;
+  const piValue = netInput / fromCur.exchange_rate;
+  const outputAmount = piValue * toCur.exchange_rate;
+
+  const roundedOut = toAsset === 'ETH' ? Number(outputAmount.toFixed(6)) : Number(outputAmount.toFixed(4));
+  acc.balances[fromAsset] = Number((avail - amount).toFixed(fromAsset === 'ETH' ? 6 : 4));
+  acc.balances[toAsset] = Number(((acc.balances[toAsset] || 0) + roundedOut).toFixed(toAsset === 'ETH' ? 6 : 4));
+  acc.balance = acc.balances.PI;
+
+  const ts = new Date().toISOString();
+  const receipt = {
+    id: nextSwapId++,
+    address: acc.address,
+    from_asset: fromAsset,
+    to_asset: toAsset,
+    amount_in: amount,
+    fee: Number(fee.toFixed(6)),
+    amount_out: roundedOut,
+    receipt_hash: sha256(`swap:${nextSwapId}:${acc.address}:${fromAsset}:${toAsset}:${amount}:${roundedOut}:${ts}`),
+    timestamp: ts,
+  };
+  swapHistory.push(receipt);
+
+  return res.status(201).json({
+    message: `Swap ${amount} ${fromAsset} → ${roundedOut} ${toAsset} berhasil (biaya 0,15%).`,
+    receipt,
+    balances: ensureAssetBalances(acc),
+  });
+});
+
+app.get('/api/bridge/transfers', (_req, res) => {
+  return res.json([...bridgeTransfers].reverse());
+});
+
+app.post('/api/bridge/initiate', (req, res) => {
+  const senderAddress = String(req.body?.sender_address || '').trim();
+  const destinationChain = String(req.body?.destination_chain || '').trim();
+  const destinationAddress = String(req.body?.destination_address || '').trim();
+  const amount = Number(req.body?.amount);
+
+  const acc = accountsByAddress.get(senderAddress);
+  if (!acc) return res.status(404).json({ error: 'Akun pengirim tidak ditemukan.' });
+  const allowedChains = ['Stellar Mainnet', 'Pi Network', 'Ethereum L2', 'Cosmos IBC'];
+  if (!allowedChains.includes(destinationChain)) {
+    return res.status(400).json({ error: 'Jaringan tujuan bridge tidak didukung.' });
+  }
+  if (!destinationAddress || destinationAddress.length < 8) {
+    return res.status(400).json({ error: 'Alamat tujuan lintas-rantai tidak valid.' });
+  }
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return res.status(400).json({ error: 'Nominal bridge harus lebih dari 0.' });
+  }
+  if (acc.balance < amount) {
+    return res.status(400).json({ error: 'Saldo PI tidak mencukupi untuk transfer bridge.' });
+  }
+
+  const fee = Number((amount * 0.003).toFixed(4)); // 0.30% relayer fee
+  const netAmount = Number((amount - fee).toFixed(4));
+  acc.balance -= amount;
+  ensureAssetBalances(acc);
+
+  const ts = new Date().toISOString();
+  const transfer = {
+    id: nextBridgeId++,
+    sender_address: acc.address,
+    destination_chain: destinationChain,
+    destination_address: destinationAddress,
+    amount,
+    fee,
+    net_amount: netAmount,
+    proof_hash: sha256(`bridge:${nextBridgeId}:${acc.address}:${destinationChain}:${destinationAddress}:${amount}:${ts}`),
+    merkle_root: sha256(`merkle:${nextBridgeId}:${ts}`),
+    status: 'pending',
+    created_at: ts,
+  };
+  bridgeTransfers.push(transfer);
+
+  transactions.push({
+    id: nextTxId++,
+    sender_id: acc.id,
+    sender_address: acc.address,
+    receiver_id: null,
+    receiver_address: `BRIDGE_${destinationChain.replace(/\s+/g, '_').toUpperCase()}`,
+    amount,
+    currency_id: 1,
+    currency: 'PI',
+    memo: `Bridge ke ${destinationChain}`,
+    status: 'pending',
+    timestamp: ts,
+    tx_hash: transfer.proof_hash,
+  });
+
+  return res.status(201).json({
+    message: `Transfer bridge #${transfer.id} menuju ${destinationChain} diinisiasi.`,
+    transfer,
+  });
+});
+
+app.post('/api/bridge/relay/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const transfer = bridgeTransfers.find((t) => t.id === id);
+  if (!transfer) return res.status(404).json({ error: 'Transfer bridge tidak ditemukan.' });
+  if (transfer.status === 'pending') {
+    transfer.status = 'relayed';
+    transfer.relayed_at = new Date().toISOString();
+  } else if (transfer.status === 'relayed') {
+    transfer.status = 'finalized';
+    transfer.finalized_at = new Date().toISOString();
+  } else {
+    return res.status(400).json({ error: 'Transfer bridge sudah terfinalisasi.' });
+  }
+  return res.json({
+    message: `Status bridge #${transfer.id} diperbarui ke ${transfer.status}.`,
+    transfer,
+  });
+});
+
+// 10. Decentralized Identity (DID Stellar) & RBAC (access_control.py)
+app.get('/api/identities', (_req, res) => {
+  return res.json(
+    [...didIdentities].reverse().map((d) => ({
+      id: d.id,
+      did: d.did,
+      label: d.label,
+      role: d.role,
+      stellar_address: d.stellar_address,
+      status: d.status,
+      signature_preview: `${d.signature_hex.slice(0, 20)}...`,
+      issued_at: d.issued_at,
+    }))
+  );
+});
+
 app.post('/api/create-identity', (req, res) => {
   const label = String(req.body?.label || 'identity').trim();
-  const address = generateStellarAddress();
+  const role = String(req.body?.role || 'member').trim().toLowerCase();
+  if (!label) return res.status(400).json({ error: 'Label identitas wajib diisi.' });
+  const record = issueDidRecord(label, role);
+  logCompliance('DID', `Identitas DID diterbitkan (${record.role})`, label);
   return res.status(201).json({
-    did: `did:stellar:${address}`,
-    label,
-    stellar_address: address,
-    created_at: new Date().toISOString(),
+    id: record.id,
+    did: record.did,
+    label: record.label,
+    role: record.role,
+    stellar_address: record.stellar_address,
+    status: record.status,
+    signature_hex: record.signature_hex,
+    created_at: record.issued_at,
+  });
+});
+
+app.post('/api/identities/:id/verify', (req, res) => {
+  const id = Number(req.params.id);
+  const record = didIdentities.find((d) => d.id === id);
+  if (!record) return res.status(404).json({ error: 'DID tidak ditemukan.' });
+  let signatureValid = false;
+  try {
+    signatureValid = crypto.verify(
+      null,
+      Buffer.from(record.claim_payload, 'utf8'),
+      record.public_key_spki_pem,
+      Buffer.from(record.signature_hex, 'hex')
+    );
+  } catch {
+    signatureValid = false;
+  }
+  const active = record.status === 'active';
+  return res.json({
+    did: record.did,
+    valid: signatureValid && active,
+    signature_valid: signatureValid,
+    active,
+    strkey_valid: isValidStellarAddress(record.stellar_address),
+    message:
+      signatureValid && active
+        ? 'Bukti Ed25519 dan status DID terverifikasi aktif.'
+        : !active
+        ? 'DID telah dicabut (revoked).'
+        : 'Tanda tangan DID tidak valid.',
+  });
+});
+
+app.post('/api/identities/:id/revoke', (req, res) => {
+  const id = Number(req.params.id);
+  const record = didIdentities.find((d) => d.id === id);
+  if (!record) return res.status(404).json({ error: 'DID tidak ditemukan.' });
+  record.status = 'revoked';
+  record.revoked_at = new Date().toISOString();
+  logCompliance('DID', 'Identitas DID dicabut', record.label);
+  return res.json({ message: `DID "${record.label}" berhasil dicabut.`, status: record.status });
+});
+
+app.get('/api/rbac/matrix', (_req, res) => {
+  const assignments = [];
+  for (const [address, role] of rbacAssignments.entries()) {
+    const acc = accountsByAddress.get(address);
+    const did = didIdentities.find((d) => d.stellar_address === address);
+    assignments.push({
+      address,
+      label: acc?.user_identity || did?.label || 'External DID',
+      role,
+      permissions: RBAC_PERMISSIONS[role] || [],
+    });
+  }
+  return res.json({
+    roles: RBAC_PERMISSIONS,
+    assignments,
+  });
+});
+
+app.post('/api/rbac/assign', (req, res) => {
+  const address = String(req.body?.address || '').trim();
+  const role = String(req.body?.role || '').trim().toLowerCase();
+  if (!isValidStellarAddress(address)) {
+    return res.status(400).json({ error: 'Alamat harus berformat Stellar SCP (G...).' });
+  }
+  if (!RBAC_PERMISSIONS[role]) {
+    return res.status(400).json({ error: 'Peran harus admin, validator, auditor, atau member.' });
+  }
+  rbacAssignments.set(address, role);
+  const did = didIdentities.find((d) => d.stellar_address === address);
+  if (did) did.role = role;
+  logCompliance('RBAC', `Peran diubah ke ${role}`, `${address.slice(0, 10)}...`);
+  return res.json({ message: `Peran ${role} diberikan ke ${address.slice(0, 10)}...`, address, role });
+});
+
+app.post('/api/rbac/check', (req, res) => {
+  const address = String(req.body?.address || '').trim();
+  const permission = String(req.body?.permission || '').trim();
+  const role = rbacAssignments.get(address) || 'member';
+  const perms = RBAC_PERMISSIONS[role] || [];
+  const allowed = perms.includes(permission);
+  return res.json({
+    address,
+    role,
+    permission,
+    allowed,
+    message: allowed
+      ? `Diizinkan: peran "${role}" memiliki hak "${permission}".`
+      : `Ditolak: peran "${role}" tidak memiliki hak "${permission}".`,
+  });
+});
+
+// 11. Persistence Status & Manual Flush
+app.get('/api/system/persistence', (_req, res) => {
+  return res.json({
+    ...persistenceMeta,
+    size_kb: Number((persistenceMeta.size_bytes / 1024).toFixed(2)),
+  });
+});
+
+app.post('/api/system/save-snapshot', (_req, res) => {
+  const ok = saveSnapshotNow();
+  if (!ok) return res.status(500).json({ error: 'Gagal menyimpan snapshot ke disk.' });
+  return res.json({
+    message: `Snapshot berhasil disimpan (${(persistenceMeta.size_bytes / 1024).toFixed(2)} KB).`,
+    ...persistenceMeta,
+    size_kb: Number((persistenceMeta.size_bytes / 1024).toFixed(2)),
   });
 });
 

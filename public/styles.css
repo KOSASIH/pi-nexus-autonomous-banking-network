@@ -1342,6 +1342,96 @@ textarea:focus {
   border-bottom: none;
 }
 
+.pool-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.pool-card {
+  background: rgba(7, 9, 14, 0.55);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pool-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pool-apy {
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.proposal-card {
+  padding: 18px 0;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.proposal-card:last-child {
+  border-bottom: none;
+}
+
+.proposal-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.proposal-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.asset-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: rgba(7, 9, 14, 0.5);
+  margin-bottom: 20px;
+}
+
+.asset-cell {
+  padding: 14px 16px;
+  border-right: 1px solid var(--border);
+}
+
+.asset-cell:last-child {
+  border-right: none;
+}
+
+.matrix-yes {
+  color: var(--emerald);
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+}
+
+.matrix-no {
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+}
+
 /* ---------------------------------------------------------------------------
    Responsive
 --------------------------------------------------------------------------- */
@@ -1350,7 +1440,8 @@ textarea:focus {
   .console-split,
   .dual-split,
   .wallet-top-grid,
-  .wallet-actions-grid {
+  .wallet-actions-grid,
+  .pool-grid {
     grid-template-columns: 1fr;
   }
 
@@ -1430,18 +1521,21 @@ textarea:focus {
   }
 
   .kpi-strip,
+  .asset-strip,
   .form-row-2,
   .byte-grid,
   .formula-list {
     grid-template-columns: 1fr;
   }
 
-  .kpi-cell {
+  .kpi-cell,
+  .asset-cell {
     border-right: none;
     border-bottom: 1px solid var(--border);
   }
 
-  .kpi-cell:last-child {
+  .kpi-cell:last-child,
+  .asset-cell:last-child {
     border-bottom: none;
   }
 
