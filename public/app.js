@@ -52,6 +52,11 @@ const state = {
   royaltyContracts: [],
   royaltyDistributions: [],
   lastBench: null,
+  ammPools: [],
+  events: [],
+  unreadEvents: 0,
+  webhooks: [],
+  webhookDeliveries: [],
 };
 
 // ---------------------------------------------------------------------------
@@ -253,9 +258,11 @@ const VIEW_TITLES = {
   multisig: 'Vault Multi-Sig',
   oracle: 'Oracle & Asuransi',
   royalti: 'Royalti & Split',
+  likuiditas: 'Likuiditas AMM',
   kuantum: 'Lab Kuantum & ZKP',
   audit: 'Audit Keamanan',
   beban: 'Uji Beban & Kinerja',
+  notifikasi: 'Notifikasi & Webhook',
   aegispi: 'AegisPi',
 };
 
@@ -527,6 +534,33 @@ async function refreshRoyalties() {
   }
 }
 
+async function refreshAmm() {
+  try {
+    state.ammPools = await apiFetch('/api/amm/pools');
+    renderAmmView();
+    await updateAmmQuotePreview();
+  } catch (err) {
+    toast(err.message || 'Gagal memuat pool AMM.', 'err');
+  }
+}
+
+async function refreshEventsAndWebhooks() {
+  const sev = document.getElementById('event-filter-severity')?.value || 'all';
+  try {
+    const [evRes, whRes] = await Promise.all([
+      apiFetch(`/api/events?severity=${encodeURIComponent(sev)}`),
+      apiFetch('/api/webhooks'),
+    ]);
+    state.events = evRes.events || [];
+    state.unreadEvents = evRes.unread_count || 0;
+    state.webhooks = whRes.subscriptions || [];
+    state.webhookDeliveries = whRes.deliveries || [];
+    renderEventsAndWebhooks();
+  } catch (err) {
+    toast(err.message || 'Gagal memuat notifikasi & webhook.', 'err');
+  }
+}
+
 async function refreshAllData() {
   try {
     const [analytics, accounts, transactions, blocks, nodes, currencies] = await Promise.all([
@@ -575,6 +609,8 @@ async function refreshAllData() {
       refreshOracleAndInsurance(),
       refreshAuditHistory(),
       refreshRoyalties(),
+      refreshAmm(),
+      refreshEventsAndWebhooks(),
       refreshAegis(),
     ]);
   } catch (err) {
@@ -647,6 +683,7 @@ function setActiveWallet(address, label) {
   setIfEmpty('ins-holder', address);
   setIfEmpty('roy-r1-addr', address);
   setIfEmpty('roy-dist-payer', address);
+  setIfEmpty('amm-account', address);
   const alt = state.accounts.find((a) => a.address !== address);
   if (alt) {
     setIfEmpty('auto-target', alt.address);
@@ -2511,6 +2548,269 @@ function renderBenchmarkView(res) {
   });
 }
 
+function renderAmmView() {
+  const grid = document.getElementById('amm-pools-grid');
+  if (grid) {
+    grid.replaceChildren();
+    for (const pool of state.ammPools) {
+      const card = document.createElement('div');
+      card.className = 'pool-card';
+
+      const head = document.createElement('div');
+      head.className = 'pool-card-head';
+      const title = document.createElement('strong');
+      title.style.color = '#F8FAFC';
+      title.textContent = `Pool ${pool.pair}`;
+      const fee = document.createElement('span');
+      fee.className = 'pool-apy';
+      fee.textContent = `${(pool.fee_bps / 100).toFixed(2)}% fee`;
+      head.appendChild(title);
+      head.appendChild(fee);
+      card.appendChild(head);
+
+      const spot = document.createElement('div');
+      spot.className = 'oracle-price';
+      spot.style.fontSize = '1.2rem';
+      spot.textContent = `1 ${pool.base_asset} = ${formatNum(pool.spot_price, 4)} ${pool.quote_asset}`;
+      card.appendChild(spot);
+
+      const resLine = document.createElement('div');
+      resLine.className = 'mono text-muted';
+      resLine.style.fontSize = '0.76rem';
+      resLine.textContent = `Cadangan: ${formatNum(pool.reserve_base, 2)} ${pool.base_asset} / ${formatNum(pool.reserve_quote, 2)} ${pool.quote_asset}`;
+      card.appendChild(resLine);
+
+      const kLine = document.createElement('div');
+      kLine.className = 'mono text-dim';
+      kLine.style.fontSize = '0.72rem';
+      kLine.textContent = `LP: ${formatNum(pool.total_lp_shares, 2)} · Swap: ${pool.swaps_count}x`;
+      card.appendChild(kLine);
+
+      grid.appendChild(card);
+    }
+  }
+  renderAmmCurve();
+}
+
+function renderAmmCurve() {
+  const svg = document.getElementById('amm-curve-svg');
+  if (!svg) return;
+  const selId = document.getElementById('amm-pool-select')?.value || 'amm-pi-usd';
+  const pool = state.ammPools.find((p) => p.id === selId) || state.ammPools[0];
+  if (!pool) return;
+
+  const ns = 'http://www.w3.org/2000/svg';
+  svg.replaceChildren();
+  const width = 620;
+  const height = 240;
+  const pad = { top: 20, right: 24, bottom: 36, left: 56 };
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+
+  const innerW = width - pad.left - pad.right;
+  const innerH = height - pad.top - pad.bottom;
+  const k = pool.reserve_base * pool.reserve_quote;
+
+  const xMin = pool.reserve_base * 0.4;
+  const xMax = pool.reserve_base * 2.1;
+  const yMax = k / xMin;
+
+  const toX = (x) => pad.left + ((x - xMin) / (xMax - xMin)) * innerW;
+  const toY = (y) => pad.top + innerH - Math.min(1, y / yMax) * innerH;
+
+  // Axes
+  const ax = document.createElementNS(ns, 'path');
+  ax.setAttribute('d', `M ${pad.left} ${pad.top} L ${pad.left} ${pad.top + innerH} L ${width - pad.right} ${pad.top + innerH}`);
+  ax.setAttribute('fill', 'none');
+  ax.setAttribute('stroke', 'rgba(148,163,184,0.35)');
+  svg.appendChild(ax);
+
+  // Hyperbola y = k / x
+  const pts = [];
+  for (let i = 0; i <= 40; i++) {
+    const x = xMin + ((xMax - xMin) * i) / 40;
+    const y = k / x;
+    pts.push(`${i === 0 ? 'M' : 'L'} ${toX(x).toFixed(1)} ${toY(y).toFixed(1)}`);
+  }
+  const curve = document.createElementNS(ns, 'path');
+  curve.setAttribute('d', pts.join(' '));
+  curve.setAttribute('fill', 'none');
+  curve.setAttribute('stroke', '#22D3EE');
+  curve.setAttribute('stroke-width', '2.4');
+  svg.appendChild(curve);
+
+  // Current reserve dot
+  const cx = toX(pool.reserve_base);
+  const cy = toY(pool.reserve_quote);
+  const dot = document.createElementNS(ns, 'circle');
+  dot.setAttribute('cx', cx.toFixed(1));
+  dot.setAttribute('cy', cy.toFixed(1));
+  dot.setAttribute('r', '6');
+  dot.setAttribute('fill', '#F59E0B');
+  dot.setAttribute('stroke', '#07090E');
+  dot.setAttribute('stroke-width', '2');
+  svg.appendChild(dot);
+
+  const lbl = document.createElementNS(ns, 'text');
+  lbl.setAttribute('x', String(Math.min(width - pad.right - 80, cx + 10)));
+  lbl.setAttribute('y', String(Math.max(pad.top + 14, cy - 8)));
+  lbl.setAttribute('fill', '#FBBF24');
+  lbl.setAttribute('font-size', '10.5');
+  lbl.setAttribute('font-family', 'JetBrains Mono, monospace');
+  lbl.textContent = `${formatNum(pool.reserve_base, 0)} ${pool.base_asset} · ${formatNum(pool.reserve_quote, 0)} ${pool.quote_asset}`;
+  svg.appendChild(lbl);
+
+  const xAxis = document.createElementNS(ns, 'text');
+  xAxis.setAttribute('x', String(pad.left + innerW / 2));
+  xAxis.setAttribute('y', String(height - 10));
+  xAxis.setAttribute('text-anchor', 'middle');
+  xAxis.setAttribute('fill', '#94A3B8');
+  xAxis.setAttribute('font-size', '10.5');
+  xAxis.setAttribute('font-family', 'JetBrains Mono, monospace');
+  xAxis.textContent = `Cadangan ${pool.base_asset} (x)`;
+  svg.appendChild(xAxis);
+}
+
+async function updateAmmQuotePreview() {
+  const box = document.getElementById('amm-quote-box');
+  if (!box) return;
+  const poolId = document.getElementById('amm-pool-select')?.value || 'amm-pi-usd';
+  const direction = document.getElementById('amm-direction')?.value || 'base_to_quote';
+  const amountIn = Number(document.getElementById('amm-amount')?.value) || 0;
+  if (amountIn <= 0) {
+    box.textContent = 'Estimasi output: -';
+    return;
+  }
+  try {
+    const q = await apiFetch('/api/amm/quote', {
+      method: 'POST',
+      body: JSON.stringify({ pool_id: poolId, direction, amount_in: amountIn }),
+    });
+    box.textContent = `Output: ${formatNum(q.amount_out, 4)} ${q.out_asset} · Fee: ${formatNum(q.fee_amount, 4)} ${q.in_asset} · Dampak harga: ${q.price_impact_pct}%`;
+  } catch {
+    box.textContent = 'Estimasi output: -';
+  }
+}
+
+function renderEventsAndWebhooks() {
+  const badge = document.getElementById('sidebar-unread-count');
+  if (badge) {
+    badge.textContent = String(state.unreadEvents);
+    badge.hidden = state.unreadEvents <= 0;
+  }
+
+  const list = document.getElementById('events-list');
+  if (list) {
+    list.replaceChildren();
+    if (state.events.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.textContent = 'Tidak ada peristiwa pada tingkat ini.';
+      list.appendChild(empty);
+    } else {
+      for (const ev of state.events) {
+        const row = document.createElement('div');
+        row.className = 'audit-check-row';
+        const left = document.createElement('div');
+        const head = document.createElement('div');
+        head.style.fontWeight = ev.read ? '500' : '700';
+        head.style.color = ev.read ? '#CBD5E1' : '#FFFFFF';
+        head.textContent = `${ev.category} · ${ev.title}`;
+        const detail = document.createElement('div');
+        detail.className = 'text-muted';
+        detail.style.fontSize = '0.8rem';
+        detail.textContent = ev.detail;
+        const ts = document.createElement('div');
+        ts.className = 'mono text-dim';
+        ts.style.fontSize = '0.7rem';
+        ts.textContent = formatTime(ev.timestamp);
+        left.appendChild(head);
+        left.appendChild(detail);
+        left.appendChild(ts);
+
+        const sev = document.createElement('span');
+        sev.className = `mono ${ev.severity === 'critical' ? 'status-err' : ev.severity === 'warning' ? 'status-pending' : 'state-text-ok'}`;
+        sev.style.fontSize = '0.72rem';
+        sev.style.textTransform = 'uppercase';
+        sev.textContent = ev.severity;
+
+        row.appendChild(left);
+        row.appendChild(sev);
+        list.appendChild(row);
+      }
+    }
+  }
+
+  const whBody = document.getElementById('webhooks-body');
+  if (whBody) {
+    whBody.replaceChildren();
+    if (state.webhooks.length === 0) {
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 3;
+      td.className = 'empty-state';
+      td.textContent = 'Belum ada webhook terdaftar.';
+      tr.appendChild(td);
+      whBody.appendChild(tr);
+    } else {
+      for (const w of state.webhooks) {
+        const tr = document.createElement('tr');
+        const tdName = document.createElement('td');
+        const nameEl = document.createElement('div');
+        nameEl.style.fontWeight = '600';
+        nameEl.textContent = w.name;
+        const urlEl = document.createElement('div');
+        urlEl.className = 'mono text-muted';
+        urlEl.style.fontSize = '0.7rem';
+        urlEl.textContent = `${w.url} · ${w.secret_preview}`;
+        tdName.appendChild(nameEl);
+        tdName.appendChild(urlEl);
+        tr.appendChild(tdName);
+
+        appendCell(tr, w.event_type, 'mono');
+
+        const tdAct = document.createElement('td');
+        const grp = document.createElement('div');
+        grp.className = 'toolbar-group';
+
+        const testBtn = document.createElement('button');
+        testBtn.type = 'button';
+        testBtn.className = 'btn btn-secondary btn-sm';
+        testBtn.textContent = 'Uji';
+        testBtn.addEventListener('click', async () => {
+          try {
+            const res = await apiFetch(`/api/webhooks/${w.id}/test`, { method: 'POST' });
+            showInline('wh-msg', `${res.message} Signature: ${res.delivery.signature_header}`);
+            toast(res.message);
+            await refreshEventsAndWebhooks();
+          } catch (err) {
+            showInline('wh-msg', err.message, true);
+          }
+        });
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn btn-danger btn-sm';
+        delBtn.textContent = 'Hapus';
+        delBtn.addEventListener('click', async () => {
+          try {
+            const res = await apiFetch(`/api/webhooks/${w.id}`, { method: 'DELETE' });
+            toast(res.message);
+            await refreshEventsAndWebhooks();
+          } catch (err) {
+            toast(err.message, 'err');
+          }
+        });
+
+        grp.appendChild(testBtn);
+        grp.appendChild(delBtn);
+        tdAct.appendChild(grp);
+        tr.appendChild(tdAct);
+        whBody.appendChild(tr);
+      }
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Interactive SVG Block Throughput Chart with Crosshair Tooltip
 // ---------------------------------------------------------------------------
@@ -2700,9 +3000,11 @@ const COMMANDS = [
   { label: 'Buka Vault Multi-Signature (M-of-N)', hint: 'Navigasi', run: () => switchView('multisig') },
   { label: 'Buka Oracle Harga & Asuransi Parametrik', hint: 'Navigasi', run: () => switchView('oracle') },
   { label: 'Buka Royalti & Bagi Hasil Otomatis', hint: 'Navigasi', run: () => switchView('royalti') },
+  { label: 'Buka Pool Likuiditas AMM (x·y=k)', hint: 'Navigasi', run: () => switchView('likuiditas') },
   { label: 'Buka Laboratorium Kuantum & ZKP', hint: 'Navigasi', run: () => switchView('kuantum') },
   { label: 'Buka Audit Keamanan Rantai', hint: 'Navigasi', run: () => switchView('audit') },
   { label: 'Buka Uji Beban & Kinerja', hint: 'Navigasi', run: () => switchView('beban') },
+  { label: 'Buka Pusat Notifikasi & Webhook', hint: 'Navigasi', run: () => switchView('notifikasi') },
   {
     label: 'Lupa Kata Sandi / Reset Akses',
     hint: 'Aksi',
@@ -4645,6 +4947,106 @@ document.addEventListener('DOMContentLoaded', () => {
       toast(err.message, 'err');
     } finally {
       if (btn) btn.disabled = false;
+    }
+  });
+
+  // AMM Liquidity Pools (x * y = k)
+  document.getElementById('amm-pool-select')?.addEventListener('change', () => {
+    renderAmmCurve();
+    updateAmmQuotePreview();
+  });
+  document.getElementById('amm-direction')?.addEventListener('change', updateAmmQuotePreview);
+  document.getElementById('amm-amount')?.addEventListener('input', updateAmmQuotePreview);
+
+  document.getElementById('amm-swap-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch('/api/amm/swap', {
+        method: 'POST',
+        body: JSON.stringify({
+          pool_id: document.getElementById('amm-pool-select').value,
+          direction: document.getElementById('amm-direction').value,
+          amount_in: Number(document.getElementById('amm-amount').value),
+          address: document.getElementById('amm-account').value.trim(),
+        }),
+      });
+      showInline('amm-swap-msg', res.message);
+      toast(res.message);
+      await refreshAllData();
+    } catch (err) {
+      showInline('amm-swap-msg', err.message, true);
+    }
+  });
+
+  document.getElementById('amm-liq-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch('/api/amm/add-liquidity', {
+        method: 'POST',
+        body: JSON.stringify({
+          pool_id: document.getElementById('amm-pool-select').value,
+          amount_base: Number(document.getElementById('amm-liq-amount').value),
+        }),
+      });
+      showInline('amm-liq-msg', res.message);
+      toast(res.message);
+      await refreshAmm();
+      await refreshEventsAndWebhooks();
+    } catch (err) {
+      showInline('amm-liq-msg', err.message, true);
+    }
+  });
+
+  // Event Log & Signed Webhook Center
+  document.getElementById('event-filter-severity')?.addEventListener('change', refreshEventsAndWebhooks);
+  document.getElementById('events-read-all-btn')?.addEventListener('click', async () => {
+    try {
+      const res = await apiFetch('/api/events/read-all', { method: 'POST' });
+      toast(res.message);
+      await refreshEventsAndWebhooks();
+    } catch (err) {
+      toast(err.message, 'err');
+    }
+  });
+
+  document.getElementById('webhook-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch('/api/webhooks', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: document.getElementById('wh-name').value.trim(),
+          url: document.getElementById('wh-url').value.trim(),
+          event_type: document.getElementById('wh-event').value,
+        }),
+      });
+      showInline('wh-msg', res.message);
+      toast(res.message);
+      document.getElementById('wh-name').value = '';
+      document.getElementById('wh-url').value = '';
+      await refreshEventsAndWebhooks();
+    } catch (err) {
+      showInline('wh-msg', err.message, true);
+    }
+  });
+
+  // Portable Sanitized Backup Export
+  document.getElementById('export-backup-btn')?.addEventListener('click', async () => {
+    try {
+      const response = await fetch('/api/system/export-backup');
+      if (!response.ok) throw new Error('Gagal mengunduh backup JSON.');
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'pinexus-backup.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast('Backup snapshot portabel (tanpa hash sandi) berhasil diunduh.');
+    } catch (err) {
+      toast(err.message, 'err');
     }
   });
 

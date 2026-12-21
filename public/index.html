@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=7">
-  <script src="app.js?v=7" defer></script>
+  <link rel="stylesheet" href="styles.css?v=8">
+  <script src="app.js?v=8" defer></script>
 </head>
 <body>
   <canvas id="galaxy-canvas" aria-hidden="true"></canvas>
@@ -111,6 +111,10 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
             <span class="sidebar-label">Royalti &amp; Split</span>
           </button>
+          <button type="button" class="sidebar-item" data-nav="likuiditas" title="Likuiditas AMM (x·y=k)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
+            <span class="sidebar-label">Likuiditas AMM</span>
+          </button>
         </div>
 
         <div class="sidebar-group">
@@ -134,6 +138,11 @@
           <button type="button" class="sidebar-item" data-nav="beban" title="Simulator Beban & Kinerja">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
             <span class="sidebar-label">Uji Beban &amp; Kinerja</span>
+          </button>
+          <button type="button" class="sidebar-item" data-nav="notifikasi" title="Notifikasi & Webhook Otonom">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span class="sidebar-label">Notifikasi &amp; Webhook</span>
+            <span id="sidebar-unread-count" class="mono" style="font-size:0.74rem; color:#22d3ee;" hidden>0</span>
           </button>
           <button type="button" class="sidebar-item" data-nav="aegispi" title="Skalabilitas AegisPi">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="1"/><rect x="3" y="14" width="18" height="6" rx="1"/><path d="M7 7h.01M7 17h.01"/></svg>
@@ -2289,6 +2298,154 @@
         </section>
 
         <!-- ================================================================
+             VIEW: LIKUIDITAS AMM (Constant-Product x * y = k)
+        ================================================================ -->
+        <section class="view" id="view-likuiditas" data-view="likuiditas">
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">Porting DeFi AMM · Constant-Product Invariant</p>
+              <h1 class="section-title">Pool Likuiditas AMM (x · y = k)</h1>
+              <p class="section-desc">
+                Simulasikan dan eksekusi pertukaran otomatis menggunakan kurva x · y = k dengan biaya LP 0,30%, perhitungan dampak harga langsung, dan penyediaan likuiditas.
+              </p>
+            </div>
+          </div>
+
+          <div class="pool-grid" id="amm-pools-grid" style="margin-bottom:24px;"></div>
+
+          <div class="dual-split">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Swap &amp; Tambah Likuiditas</h2>
+              <form id="amm-swap-form" class="form-grid" style="margin-top:14px;">
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="amm-pool-select">Pilih Pool</label>
+                    <select id="amm-pool-select">
+                      <option value="amm-pi-usd">PI / USD</option>
+                      <option value="amm-pi-eth">PI / ETH</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="amm-direction">Arah Swap</label>
+                    <select id="amm-direction">
+                      <option value="base_to_quote">Jual Aset Dasar (PI → Quote)</option>
+                      <option value="quote_to_base">Beli Aset Dasar (Quote → PI)</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="amm-amount">Nominal Masuk</label>
+                    <input type="number" id="amm-amount" min="0.01" step="0.01" value="100" required>
+                  </div>
+                  <div class="field">
+                    <label for="amm-account">Akun Dompet (opsional)</label>
+                    <input type="text" id="amm-account" class="mono" placeholder="G... (memotong saldo nyata)">
+                  </div>
+                </div>
+                <div id="amm-quote-box" class="inline-msg mono" style="margin-top:0;">Estimasi output: -</div>
+                <button type="submit" class="btn btn-primary">Eksekusi Swap AMM</button>
+              </form>
+              <div id="amm-swap-msg" class="inline-msg" hidden></div>
+
+              <hr class="divider" style="margin:18px 0;">
+
+              <form id="amm-liq-form" class="form-grid">
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="amm-liq-amount">Tambah Likuiditas Dasar (PI)</label>
+                    <input type="number" id="amm-liq-amount" min="1" step="1" value="250" required>
+                  </div>
+                  <div class="field" style="justify-content:flex-end;">
+                    <button type="submit" class="btn btn-secondary">Tambah ke Pool Terpilih</button>
+                  </div>
+                </div>
+              </form>
+              <div id="amm-liq-msg" class="inline-msg" hidden></div>
+            </div>
+
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Kurva Bonding (y = k / x)</h2>
+              <p class="section-desc" style="font-size:0.84rem;">
+                Menampilkan posisi cadangan pool saat ini di sepanjang kurva constant-product x · y = k.
+              </p>
+              <div class="chart-wrap">
+                <svg id="amm-curve-svg" class="chart-svg" role="img" aria-label="Kurva bonding AMM x kali y sama dengan k"></svg>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW: PUSAT NOTIFIKASI & WEBHOOK OTONOM
+        ================================================================ -->
+        <section class="view" id="view-notifikasi" data-view="notifikasi">
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">Porting Event Log &amp; Signed Webhook Engine</p>
+              <h1 class="section-title">Notifikasi &amp; Webhook Otonom</h1>
+              <p class="section-desc">
+                Pantau aliran peristiwa jaringan secara terpusat dan kelola langganan webhook bertanda tangan HMAC-SHA256 dengan validasi alamat publik yang aman.
+              </p>
+            </div>
+            <div class="toolbar-group">
+              <select id="event-filter-severity" style="width:auto;">
+                <option value="all">Semua Tingkat</option>
+                <option value="info">Info</option>
+                <option value="warning">Peringatan</option>
+                <option value="critical">Kritis</option>
+              </select>
+              <button type="button" class="btn btn-secondary" id="events-read-all-btn">Tandai Semua Dibaca</button>
+            </div>
+          </div>
+
+          <div class="dual-split">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem; margin-bottom:10px;">Aliran Peristiwa Jaringan</h2>
+              <div id="events-list"></div>
+            </div>
+
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Daftarkan Webhook (HMAC-SHA256)</h2>
+              <form id="webhook-form" class="form-grid" style="margin-top:14px;">
+                <div class="field">
+                  <label for="wh-name">Nama Integrasi</label>
+                  <input type="text" id="wh-name" placeholder="contoh: Sistem Akuntansi Pusat" required>
+                </div>
+                <div class="field">
+                  <label for="wh-url">URL Tujuan Publik (HTTPS)</label>
+                  <input type="text" id="wh-url" class="mono" placeholder="https://contoh.domain/webhook/pinexus" required>
+                </div>
+                <div class="field">
+                  <label for="wh-event">Jenis Event</label>
+                  <select id="wh-event">
+                    <option value="transfer.created">transfer.created</option>
+                    <option value="block.finalized">block.finalized</option>
+                    <option value="multisig.executed">multisig.executed</option>
+                    <option value="insurance.triggered">insurance.triggered</option>
+                  </select>
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">Simpan Langganan Webhook</button>
+              </form>
+              <div id="wh-msg" class="inline-msg" hidden></div>
+
+              <div class="table-wrap" style="margin-top:18px;">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Webhook</th>
+                      <th>Event</th>
+                      <th>Tindakan</th>
+                    </tr>
+                  </thead>
+                  <tbody id="webhooks-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
              VIEW 10: SKALABILITAS AEGISPI (blockchain_integration/pi_network/AegisPi/)
         ================================================================ -->
         <section class="view" id="view-aegispi" data-view="aegispi">
@@ -2370,7 +2527,10 @@
                   Seluruh rekening, transaksi, blok, proposal DAO, bridge, dan DID otomatis tersimpan atomik ke berkas snapshot sehingga aman saat server dimulai ulang.
                 </p>
               </div>
-              <button type="button" class="btn btn-secondary btn-sm" id="save-snapshot-btn">Simpan Snapshot</button>
+              <div class="toolbar-group">
+                <button type="button" class="btn btn-secondary btn-sm" id="save-snapshot-btn">Simpan Snapshot</button>
+                <button type="button" class="btn btn-primary btn-sm" id="export-backup-btn">Unduh Backup JSON</button>
+              </div>
             </div>
             <div class="byte-grid">
               <div>

@@ -1834,6 +1834,8 @@ let nextPolicyId = 1;
 let nextAuditId = 1;
 let nextRoyaltyId = 1;
 let nextDistId = 1;
+let nextEventId = 1;
+let nextWebhookId = 1;
 
 const proposals = [];
 const automationRules = [];
@@ -1844,6 +1846,10 @@ const insurancePolicies = [];
 const auditHistory = [];
 const royaltyContracts = [];
 const royaltyDistributions = [];
+const ammPools = [];
+const networkEvents = [];
+const webhookSubscriptions = [];
+const webhookDeliveries = [];
 const impactPools = [
   {
     id: 'pool-green-node',
@@ -2107,6 +2113,70 @@ function seedUpgradeData() {
       created_at: new Date().toISOString(),
     });
   }
+
+  if (ammPools.length === 0) {
+    ammPools.push(
+      {
+        id: 'amm-pi-usd',
+        pair: 'PI/USD',
+        base_asset: 'PI',
+        quote_asset: 'USD',
+        reserve_base: 10000,
+        reserve_quote: 314100,
+        fee_bps: 30,
+        total_lp_shares: 56044.62,
+        volume_base: 0,
+        swaps_count: 0,
+        created_at: new Date().toISOString(),
+      },
+      {
+        id: 'amm-pi-eth',
+        pair: 'PI/ETH',
+        base_asset: 'PI',
+        quote_asset: 'ETH',
+        reserve_base: 12000,
+        reserve_quote: 120,
+        fee_bps: 30,
+        total_lp_shares: 1200,
+        volume_base: 0,
+        swaps_count: 0,
+        created_at: new Date().toISOString(),
+      }
+    );
+  }
+
+  if (networkEvents.length === 0) {
+    const now = Date.now();
+    networkEvents.push(
+      {
+        id: nextEventId++,
+        severity: 'info',
+        category: 'Konsensus',
+        title: 'Jaringan Federasi SCP Siap',
+        detail: `${nodes.size} node validator aktif memantau kuorum StrKey Ed25519.`,
+        read: false,
+        timestamp: new Date(now - 240000).toISOString(),
+      },
+      {
+        id: nextEventId++,
+        severity: 'info',
+        category: 'Likuiditas',
+        title: 'Pool AMM Constant-Product Diinisialisasi',
+        detail: 'Likuiditas awal PI/USD (10.000 PI) dan PI/ETH (12.000 PI) tersedia untuk swap.',
+        read: false,
+        timestamp: new Date(now - 120000).toISOString(),
+      },
+      {
+        id: nextEventId++,
+        severity: 'warning',
+        category: 'Keamanan',
+        title: 'SMTP Pemulihan Sandi Mode Pratinjau',
+        detail: 'Tambahkan SMTP_HOST dan SMTP_USER di environment server untuk pengiriman email produksi.',
+        read: false,
+        timestamp: new Date(now - 30000).toISOString(),
+      }
+    );
+  }
 }
 
 // Atomic JSON Snapshot Persistence
@@ -2145,6 +2215,8 @@ function serializeState() {
       nextAuditId,
       nextRoyaltyId,
       nextDistId,
+      nextEventId,
+      nextWebhookId,
     },
     users: Array.from(users.entries()),
     accounts: Array.from(accountsById.entries()),
@@ -2176,6 +2248,10 @@ function serializeState() {
     auditHistory,
     royaltyContracts,
     royaltyDistributions,
+    ammPools,
+    networkEvents,
+    webhookSubscriptions,
+    webhookDeliveries,
   };
 }
 
@@ -2230,6 +2306,8 @@ function loadSnapshotIfExists() {
     if (c.nextAuditId) nextAuditId = c.nextAuditId;
     if (c.nextRoyaltyId) nextRoyaltyId = c.nextRoyaltyId;
     if (c.nextDistId) nextDistId = c.nextDistId;
+    if (c.nextEventId) nextEventId = c.nextEventId;
+    if (c.nextWebhookId) nextWebhookId = c.nextWebhookId;
 
     users.clear();
     usersByEmail.clear();
@@ -2291,6 +2369,10 @@ function loadSnapshotIfExists() {
     replaceArr(auditHistory, data.auditHistory);
     replaceArr(royaltyContracts, data.royaltyContracts);
     replaceArr(royaltyDistributions, data.royaltyDistributions);
+    replaceArr(ammPools, data.ammPools);
+    replaceArr(networkEvents, data.networkEvents);
+    replaceArr(webhookSubscriptions, data.webhookSubscriptions);
+    replaceArr(webhookDeliveries, data.webhookDeliveries);
 
     persistenceMeta.restored_from_disk = true;
     persistenceMeta.last_saved_at = data.saved_at || new Date().toISOString();
@@ -2312,7 +2394,9 @@ if (!didRestore) {
   automationRules.length === 0 ||
   multisigVaults.length === 0 ||
   oracleFeeds.length === 0 ||
-  royaltyContracts.length === 0
+  royaltyContracts.length === 0 ||
+  ammPools.length === 0 ||
+  networkEvents.length === 0
 ) {
   seedUpgradeData();
   saveSnapshotNow();
@@ -3961,6 +4045,293 @@ app.post('/api/benchmark/run', (req, res) => {
     histogram: buckets,
     measured_at: new Date().toISOString(),
   });
+});
+
+// ---------------------------------------------------------------------------
+// 20. Constant-Product AMM Liquidity Pools (x * y = k, 0.30% LP Fee)
+// ---------------------------------------------------------------------------
+function pushNetworkEvent(severity, category, title, detail) {
+  networkEvents.unshift({
+    id: nextEventId++,
+    severity,
+    category,
+    title,
+    detail,
+    read: false,
+    timestamp: new Date().toISOString(),
+  });
+  if (networkEvents.length > 60) networkEvents.pop();
+}
+
+function enrichAmmPool(pool) {
+  const k = pool.reserve_base * pool.reserve_quote;
+  const spotPrice = pool.reserve_base > 0 ? pool.reserve_quote / pool.reserve_base : 0;
+  return {
+    ...pool,
+    invariant_k: Number(k.toFixed(2)),
+    spot_price: Number(spotPrice.toFixed(4)),
+    tvl_in_base: Number((pool.reserve_base * 2).toFixed(2)),
+  };
+}
+
+function computeAmmSwapQuote(pool, direction, amountIn) {
+  const feeMult = 1 - pool.fee_bps / 10000;
+  const rIn = direction === 'base_to_quote' ? pool.reserve_base : pool.reserve_quote;
+  const rOut = direction === 'base_to_quote' ? pool.reserve_quote : pool.reserve_base;
+  const spotBefore = rOut / rIn;
+  const amountInAfterFee = amountIn * feeMult;
+  const amountOut = (rOut * amountInAfterFee) / (rIn + amountInAfterFee);
+  const execPrice = amountOut / amountIn;
+  const priceImpactPct = spotBefore > 0 ? Math.max(0, ((spotBefore - execPrice) / spotBefore) * 100) : 0;
+  return {
+    direction,
+    amount_in: Number(amountIn.toFixed(4)),
+    fee_amount: Number((amountIn * (pool.fee_bps / 10000)).toFixed(4)),
+    amount_out: Number(amountOut.toFixed(4)),
+    spot_price_before: Number(spotBefore.toFixed(4)),
+    execution_price: Number(execPrice.toFixed(4)),
+    price_impact_pct: Number(priceImpactPct.toFixed(3)),
+    in_asset: direction === 'base_to_quote' ? pool.base_asset : pool.quote_asset,
+    out_asset: direction === 'base_to_quote' ? pool.quote_asset : pool.base_asset,
+  };
+}
+
+app.get('/api/amm/pools', (_req, res) => {
+  return res.json(ammPools.map(enrichAmmPool));
+});
+
+app.post('/api/amm/quote', (req, res) => {
+  const pool = ammPools.find((p) => p.id === String(req.body?.pool_id || ''));
+  if (!pool) return res.status(404).json({ error: 'Pool AMM tidak ditemukan.' });
+  const direction = req.body?.direction === 'quote_to_base' ? 'quote_to_base' : 'base_to_quote';
+  const amountIn = Number(req.body?.amount_in);
+  if (!Number.isFinite(amountIn) || amountIn <= 0) {
+    return res.status(400).json({ error: 'Nominal swap harus lebih dari 0.' });
+  }
+  return res.json(computeAmmSwapQuote(pool, direction, amountIn));
+});
+
+app.post('/api/amm/swap', (req, res) => {
+  const pool = ammPools.find((p) => p.id === String(req.body?.pool_id || ''));
+  if (!pool) return res.status(404).json({ error: 'Pool AMM tidak ditemukan.' });
+  const direction = req.body?.direction === 'quote_to_base' ? 'quote_to_base' : 'base_to_quote';
+  const amountIn = Number(req.body?.amount_in);
+  const address = String(req.body?.address || '').trim();
+  if (!Number.isFinite(amountIn) || amountIn <= 0) {
+    return res.status(400).json({ error: 'Nominal swap harus lebih dari 0.' });
+  }
+
+  const acc = address ? accountsByAddress.get(address) : null;
+  const quote = computeAmmSwapQuote(pool, direction, amountIn);
+
+  if (acc) {
+    ensureAssetBalances(acc);
+    if ((acc.balances[quote.in_asset] || 0) < amountIn) {
+      return res.status(400).json({ error: `Saldo ${quote.in_asset} tidak mencukupi untuk swap AMM.` });
+    }
+    acc.balances[quote.in_asset] = Number(((acc.balances[quote.in_asset] || 0) - amountIn).toFixed(4));
+    acc.balances[quote.out_asset] = Number(((acc.balances[quote.out_asset] || 0) + quote.amount_out).toFixed(4));
+    acc.balance = acc.balances.PI;
+  }
+
+  if (direction === 'base_to_quote') {
+    pool.reserve_base = Number((pool.reserve_base + amountIn).toFixed(4));
+    pool.reserve_quote = Number(Math.max(0.0001, pool.reserve_quote - quote.amount_out).toFixed(4));
+    pool.volume_base = Number((pool.volume_base + amountIn).toFixed(4));
+  } else {
+    pool.reserve_quote = Number((pool.reserve_quote + amountIn).toFixed(4));
+    pool.reserve_base = Number(Math.max(0.0001, pool.reserve_base - quote.amount_out).toFixed(4));
+    pool.volume_base = Number((pool.volume_base + quote.amount_out).toFixed(4));
+  }
+  pool.swaps_count += 1;
+
+  pushNetworkEvent(
+    'info',
+    'Likuiditas',
+    `Swap AMM ${pool.pair}`,
+    `${quote.amount_in} ${quote.in_asset} → ${quote.amount_out} ${quote.out_asset} (dampak harga ${quote.price_impact_pct}%).`
+  );
+
+  return res.json({
+    message: `Swap ${quote.amount_in} ${quote.in_asset} → ${quote.amount_out} ${quote.out_asset} berhasil dieksekusi.`,
+    quote,
+    pool: enrichAmmPool(pool),
+  });
+});
+
+app.post('/api/amm/add-liquidity', (req, res) => {
+  const pool = ammPools.find((p) => p.id === String(req.body?.pool_id || ''));
+  if (!pool) return res.status(404).json({ error: 'Pool AMM tidak ditemukan.' });
+  const baseAmt = Number(req.body?.amount_base);
+  if (!Number.isFinite(baseAmt) || baseAmt <= 0) {
+    return res.status(400).json({ error: 'Nominal likuiditas harus lebih dari 0.' });
+  }
+  const ratio = pool.reserve_quote / pool.reserve_base;
+  const quoteAmt = Number((baseAmt * ratio).toFixed(4));
+  const mintedLp = Number(((baseAmt / pool.reserve_base) * pool.total_lp_shares).toFixed(4));
+
+  pool.reserve_base = Number((pool.reserve_base + baseAmt).toFixed(4));
+  pool.reserve_quote = Number((pool.reserve_quote + quoteAmt).toFixed(4));
+  pool.total_lp_shares = Number((pool.total_lp_shares + mintedLp).toFixed(4));
+
+  pushNetworkEvent(
+    'info',
+    'Likuiditas',
+    `Tambah Likuiditas ${pool.pair}`,
+    `+${baseAmt} ${pool.base_asset} & +${quoteAmt} ${pool.quote_asset} (+${mintedLp} LP).`
+  );
+
+  return res.json({
+    message: `Berhasil menambahkan ${baseAmt} ${pool.base_asset} + ${quoteAmt} ${pool.quote_asset} (+${mintedLp} token LP).`,
+    minted_lp: mintedLp,
+    quote_added: quoteAmt,
+    pool: enrichAmmPool(pool),
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 21. Event Log Center & Signed Webhook Simulator (event_log.py)
+// ---------------------------------------------------------------------------
+function isSafeWebhookUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || '').trim());
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+    const host = u.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host.endsWith('.local') ||
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      host === '169.254.169.254'
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+app.get('/api/events', (req, res) => {
+  const severity = String(req.query?.severity || '').trim().toLowerCase();
+  const list = severity && severity !== 'all'
+    ? networkEvents.filter((e) => e.severity === severity)
+    : networkEvents;
+  return res.json({
+    unread_count: networkEvents.filter((e) => !e.read).length,
+    events: list,
+  });
+});
+
+app.post('/api/events/read-all', (_req, res) => {
+  for (const ev of networkEvents) ev.read = true;
+  return res.json({ message: 'Seluruh notifikasi ditandai sudah dibaca.', unread_count: 0 });
+});
+
+app.get('/api/webhooks', (_req, res) => {
+  return res.json({
+    subscriptions: webhookSubscriptions.map((w) => ({
+      id: w.id,
+      name: w.name,
+      url: w.url,
+      event_type: w.event_type,
+      secret_preview: `${w.secret.slice(0, 6)}••••••`,
+      created_at: w.created_at,
+    })),
+    deliveries: webhookDeliveries.slice(0, 20),
+  });
+});
+
+app.post('/api/webhooks', (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  const url = String(req.body?.url || '').trim();
+  const eventType = String(req.body?.event_type || 'transfer.created').trim();
+
+  if (!name) return res.status(400).json({ error: 'Nama webhook wajib diisi.' });
+  if (!isSafeWebhookUrl(url)) {
+    return res.status(400).json({
+      error: 'URL webhook harus menggunakan HTTP/HTTPS publik (alamat privat/loopback ditolak).',
+    });
+  }
+  const secret = crypto.randomBytes(18).toString('hex');
+  const sub = {
+    id: nextWebhookId++,
+    name,
+    url,
+    event_type: eventType,
+    secret,
+    created_at: new Date().toISOString(),
+  };
+  webhookSubscriptions.push(sub);
+  pushNetworkEvent('info', 'Webhook', `Langganan Webhook "${name}"`, `Terdaftar untuk event ${eventType}.`);
+  return res.status(201).json({
+    message: `Webhook "${name}" dibuat dengan kunci penandatangan HMAC-SHA256.`,
+    subscription: {
+      id: sub.id,
+      name: sub.name,
+      url: sub.url,
+      event_type: sub.event_type,
+      secret_preview: `${sub.secret.slice(0, 6)}••••••`,
+      created_at: sub.created_at,
+    },
+  });
+});
+
+app.post('/api/webhooks/:id/test', (req, res) => {
+  const id = Number(req.params.id);
+  const sub = webhookSubscriptions.find((w) => w.id === id);
+  if (!sub) return res.status(404).json({ error: 'Webhook tidak ditemukan.' });
+
+  const ts = new Date().toISOString();
+  const payload = JSON.stringify({
+    event: sub.event_type,
+    service: 'pi-nexus-autonomous-banking-network',
+    timestamp: ts,
+    data: { block_height: blocks.length, total_accounts: accountsById.size },
+  });
+  const signature = crypto.createHmac('sha256', sub.secret).update(payload).digest('hex');
+
+  const delivery = {
+    id: webhookDeliveries.length + 1,
+    webhook_name: sub.name,
+    event_type: sub.event_type,
+    signature_header: `sha256=${signature.slice(0, 20)}...`,
+    status: 'simulated_ok',
+    timestamp: ts,
+  };
+  webhookDeliveries.unshift(delivery);
+  if (webhookDeliveries.length > 30) webhookDeliveries.pop();
+
+  pushNetworkEvent('info', 'Webhook', `Uji Pengiriman "${sub.name}"`, `Payload bertanda tangan HMAC-SHA256 dibuat.`);
+  return res.json({
+    message: `Uji payload webhook bertanda tangan HMAC-SHA256 untuk "${sub.name}" berhasil dibuat.`,
+    delivery,
+    payload_preview: payload,
+  });
+});
+
+app.delete('/api/webhooks/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const idx = webhookSubscriptions.findIndex((w) => w.id === id);
+  if (idx === -1) return res.status(404).json({ error: 'Webhook tidak ditemukan.' });
+  const [removed] = webhookSubscriptions.splice(idx, 1);
+  return res.json({ message: `Webhook "${removed.name}" dihapus.` });
+});
+
+// ---------------------------------------------------------------------------
+// 22. Portable Sanitized Backup Export & System Health Overview
+// ---------------------------------------------------------------------------
+app.get('/api/system/export-backup', (_req, res) => {
+  const snap = serializeState();
+  // Never export user password hashes in portable backups
+  snap.users = snap.users.map(([id, u]) => [id, sanitizeUser(u)]);
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="pinexus-backup.json"');
+  return res.send(JSON.stringify(snap, null, 2));
 });
 
 // ---------------------------------------------------------------------------
