@@ -1,5 +1,6 @@
 const TOKEN_KEY = 'pinexus_token';
 const USER_KEY = 'pinexus_user';
+const SIDEBAR_KEY = 'pinexus_sidebar_collapsed';
 const REDUCED_MOTION = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const state = {
@@ -9,6 +10,13 @@ const state = {
   transactions: [],
   blocks: [],
   nodes: [],
+  loans: [],
+  escrows: [],
+  riskData: null,
+  goals: [],
+  compliance: null,
+  aegisMetrics: null,
+  cacheEntries: [],
   currencies: [
     { id: 1, name: 'Pi', symbol: 'PI', exchange_rate: 1 },
     { id: 2, name: 'US Dollar', symbol: 'USD', exchange_rate: 31.41 },
@@ -204,9 +212,48 @@ function renderIdenticon(container, address) {
 }
 
 // ---------------------------------------------------------------------------
-// View Navigation
+// View Navigation & Sleek Sidebar Controller
 // ---------------------------------------------------------------------------
-const VALID_VIEWS = new Set(['observatorium', 'dompet', 'konsensus', 'buku-besar', 'kriptografi']);
+const VIEW_TITLES = {
+  observatorium: 'Observatorium',
+  dompet: 'Dompet SCP',
+  konsensus: 'Konsensus',
+  'buku-besar': 'Buku Besar',
+  pinjaman: 'Pinjaman & Escrow',
+  risiko: 'Deteksi Risiko',
+  keuangan: 'Tujuan Keuangan',
+  kepatuhan: 'PSD2 & GDPR',
+  kriptografi: 'Kriptografi',
+  aegispi: 'AegisPi',
+};
+
+const VALID_VIEWS = new Set(Object.keys(VIEW_TITLES));
+
+function closeMobileSidebar() {
+  document.getElementById('sidebar')?.classList.remove('mobile-open');
+  document.getElementById('sidebar-backdrop')?.classList.remove('open');
+}
+
+function applySidebarCollapsed(collapsed) {
+  const shell = document.getElementById('app-shell');
+  const toggleBtn = document.getElementById('sidebar-toggle');
+  if (shell) shell.classList.toggle('sidebar-collapsed', collapsed);
+  if (toggleBtn) {
+    toggleBtn.setAttribute('aria-label', collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar');
+    toggleBtn.setAttribute('aria-expanded', String(!collapsed));
+  }
+  try {
+    localStorage.setItem(SIDEBAR_KEY, collapsed ? '1' : '0');
+  } catch {
+    // ignore storage limits
+  }
+  if (state.view === 'observatorium') {
+    window.setTimeout(() => {
+      resizeMeshCanvas();
+      renderBlockChart();
+    }, 220);
+  }
+}
 
 function switchView(viewName, updateHash = true) {
   const target = VALID_VIEWS.has(viewName) ? viewName : 'observatorium';
@@ -215,9 +262,16 @@ function switchView(viewName, updateHash = true) {
   document.querySelectorAll('.view').forEach((sec) => {
     sec.classList.toggle('active', sec.dataset.view === target);
   });
-  document.querySelectorAll('.nav-link').forEach((btn) => {
+  document.querySelectorAll('.sidebar-item[data-nav]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.nav === target);
   });
+
+  const breadcrumb = document.getElementById('active-breadcrumb');
+  if (breadcrumb) {
+    breadcrumb.textContent = VIEW_TITLES[target] || 'Observatorium';
+  }
+
+  closeMobileSidebar();
 
   if (updateHash && window.location.hash !== `#${target}`) {
     window.history.replaceState(null, '', `#${target}`);
@@ -233,6 +287,65 @@ function switchView(viewName, updateHash = true) {
 // ---------------------------------------------------------------------------
 // Live Data Loading & Rendering
 // ---------------------------------------------------------------------------
+async function refreshLoansAndEscrows() {
+  try {
+    const [loans, escrows] = await Promise.all([
+      apiFetch('/api/loans'),
+      apiFetch('/api/escrows'),
+    ]);
+    state.loans = loans;
+    state.escrows = escrows;
+    renderLoansTable();
+    renderEscrowsTable();
+  } catch (err) {
+    toast(err.message || 'Gagal memuat pinjaman dan escrow.', 'err');
+  }
+}
+
+async function refreshRisk() {
+  try {
+    const riskData = await apiFetch('/api/risk/alerts');
+    state.riskData = riskData;
+    renderRiskView();
+  } catch (err) {
+    toast(err.message || 'Gagal memindai risiko transaksi.', 'err');
+  }
+}
+
+async function refreshGoals() {
+  try {
+    const goals = await apiFetch('/api/goals');
+    state.goals = goals;
+    renderGoalsList();
+  } catch (err) {
+    toast(err.message || 'Gagal memuat tujuan keuangan.', 'err');
+  }
+}
+
+async function refreshCompliance() {
+  try {
+    const compliance = await apiFetch('/api/compliance/gdpr/audit');
+    state.compliance = compliance;
+    renderComplianceAudit();
+  } catch (err) {
+    toast(err.message || 'Gagal memuat catatan audit kepatuhan.', 'err');
+  }
+}
+
+async function refreshAegis() {
+  try {
+    const [metrics, cacheEntries] = await Promise.all([
+      apiFetch('/performance-metrics'),
+      apiFetch('/api/cache'),
+    ]);
+    state.aegisMetrics = metrics;
+    state.cacheEntries = cacheEntries;
+    renderAegisView();
+  } catch (err) {
+    toast(err.message || 'Gagal memuat metrik AegisPi.', 'err');
+  }
+}
+
 async function refreshAllData() {
   try {
     const [analytics, accounts, transactions, blocks, nodes, currencies] = await Promise.all([
@@ -265,6 +378,14 @@ async function refreshAllData() {
     renderConverter();
     updateMeshNodeCount();
     renderSelectedNodeInspector();
+
+    await Promise.all([
+      refreshLoansAndEscrows(),
+      refreshRisk(),
+      refreshGoals(),
+      refreshCompliance(),
+      refreshAegis(),
+    ]);
   } catch (err) {
     toast(err.message || 'Gagal memuat data jaringan.', 'err');
   }
@@ -320,6 +441,11 @@ function setActiveWallet(address, label) {
   setIfEmpty('wd-addr', address);
   setIfEmpty('bal-addr', address);
   setIfEmpty('inspect-addr-input', address);
+  setIfEmpty('loan-borrower', address);
+  setIfEmpty('escrow-sender', address);
+  setIfEmpty('risk-sender', address);
+  setIfEmpty('goal-account', address);
+  setIfEmpty('psd2-recipient', address);
 }
 
 function renderWalletAccounts() {
@@ -364,7 +490,16 @@ function renderWalletAccounts() {
 
 function applyAddressToForms(address, identity) {
   setActiveWallet(address, identity);
-  const fields = ['tx-from', 'dep-addr', 'wd-addr', 'bal-addr'];
+  const fields = [
+    'tx-from',
+    'dep-addr',
+    'wd-addr',
+    'bal-addr',
+    'loan-borrower',
+    'escrow-sender',
+    'risk-sender',
+    'goal-account',
+  ];
   for (const id of fields) {
     const el = document.getElementById(id);
     if (el) el.value = address;
@@ -556,6 +691,362 @@ function renderConverter() {
 }
 
 // ---------------------------------------------------------------------------
+// Repository Protocol Module Renderers
+// ---------------------------------------------------------------------------
+function renderLoansTable() {
+  const body = document.getElementById('loans-table-body');
+  if (!body) return;
+  body.replaceChildren();
+
+  if (state.loans.length === 0) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 6;
+    td.className = 'empty-state';
+    td.textContent = 'Belum ada pengajuan pinjaman.';
+    tr.appendChild(td);
+    body.appendChild(tr);
+    return;
+  }
+
+  const labels = { pending: 'Menunggu', active: 'Aktif', repaid: 'Lunas' };
+  const classes = {
+    pending: 'state-text-pending',
+    active: 'state-text-ok',
+    repaid: 'text-muted',
+  };
+
+  for (const loan of state.loans) {
+    const tr = document.createElement('tr');
+    appendCell(tr, `#${loan.id}`, 'mono');
+    appendCell(tr, shortAddr(loan.borrower_address), 'mono');
+    appendCell(tr, `${formatNum(loan.principal, 2)} PI`, 'num');
+    appendCell(tr, `${formatNum(loan.total_repayable, 2)} PI`, 'num');
+    appendCell(tr, labels[loan.status] || loan.status, classes[loan.status] || '');
+
+    const actionTd = document.createElement('td');
+    if (loan.status === 'pending') {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-primary btn-sm';
+      btn.textContent = 'Setujui';
+      btn.addEventListener('click', async () => {
+        try {
+          const res = await apiFetch(`/api/loans/${loan.id}/approve`, { method: 'POST' });
+          toast(res.message);
+          await refreshAllData();
+        } catch (err) {
+          toast(err.message, 'err');
+        }
+      });
+      actionTd.appendChild(btn);
+    } else if (loan.status === 'active') {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-secondary btn-sm';
+      btn.textContent = 'Lunasi';
+      btn.addEventListener('click', async () => {
+        try {
+          const res = await apiFetch(`/api/loans/${loan.id}/repay`, { method: 'POST' });
+          toast(res.message);
+          await refreshAllData();
+        } catch (err) {
+          toast(err.message, 'err');
+        }
+      });
+      actionTd.appendChild(btn);
+    } else {
+      actionTd.className = 'text-dim';
+      actionTd.textContent = 'Selesai';
+    }
+    tr.appendChild(actionTd);
+    body.appendChild(tr);
+  }
+}
+
+function renderEscrowsTable() {
+  const body = document.getElementById('escrows-table-body');
+  if (!body) return;
+  body.replaceChildren();
+
+  if (state.escrows.length === 0) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 6;
+    td.className = 'empty-state';
+    td.textContent = 'Belum ada kontrak escrow.';
+    tr.appendChild(td);
+    body.appendChild(tr);
+    return;
+  }
+
+  const labels = { locked: 'Terkunci', released: 'Dilepas', refunded: 'Dikembalikan' };
+  const classes = {
+    locked: 'state-text-pending',
+    released: 'state-text-ok',
+    refunded: 'text-muted',
+  };
+
+  for (const esc of state.escrows) {
+    const tr = document.createElement('tr');
+    appendCell(tr, `#${esc.id}`, 'mono');
+    appendCell(tr, shortAddr(esc.sender_address), 'mono');
+    appendCell(tr, shortAddr(esc.recipient_address), 'mono');
+    appendCell(tr, `${formatNum(esc.amount, 2)} PI`, 'num');
+    appendCell(tr, labels[esc.status] || esc.status, classes[esc.status] || '');
+
+    const actionTd = document.createElement('td');
+    if (esc.status === 'locked') {
+      const wrap = document.createElement('div');
+      wrap.className = 'toolbar-group';
+
+      const releaseBtn = document.createElement('button');
+      releaseBtn.type = 'button';
+      releaseBtn.className = 'btn btn-primary btn-sm';
+      releaseBtn.textContent = 'Lepas';
+      releaseBtn.addEventListener('click', async () => {
+        try {
+          const res = await apiFetch('/api/resolve-escrow', {
+            method: 'POST',
+            body: JSON.stringify({ escrow_id: esc.id, action: 'release' }),
+          });
+          toast(res.message);
+          await refreshAllData();
+        } catch (err) {
+          toast(err.message, 'err');
+        }
+      });
+
+      const refundBtn = document.createElement('button');
+      refundBtn.type = 'button';
+      refundBtn.className = 'btn btn-ghost btn-sm';
+      refundBtn.textContent = 'Refund';
+      refundBtn.addEventListener('click', async () => {
+        try {
+          const res = await apiFetch('/api/resolve-escrow', {
+            method: 'POST',
+            body: JSON.stringify({ escrow_id: esc.id, action: 'refund' }),
+          });
+          toast(res.message);
+          await refreshAllData();
+        } catch (err) {
+          toast(err.message, 'err');
+        }
+      });
+
+      wrap.appendChild(releaseBtn);
+      wrap.appendChild(refundBtn);
+      actionTd.appendChild(wrap);
+    } else {
+      actionTd.className = 'text-dim';
+      actionTd.textContent = 'Ditutup';
+    }
+    tr.appendChild(actionTd);
+    body.appendChild(tr);
+  }
+}
+
+function renderRiskView() {
+  const data = state.riskData;
+  if (!data) return;
+  const setText = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(val);
+  };
+  setText('risk-scanned', data.total_scanned);
+  setText('risk-flagged', data.flagged_count);
+  setText('risk-avg', formatNum(data.average_score, 1));
+
+  const body = document.getElementById('risk-alerts-body');
+  if (!body) return;
+  body.replaceChildren();
+
+  if (!data.alerts || data.alerts.length === 0) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 5;
+    td.className = 'empty-state';
+    td.textContent = 'Tidak ada transaksi berisiko terdeteksi pada buku besar.';
+    tr.appendChild(td);
+    body.appendChild(tr);
+    return;
+  }
+
+  for (const item of data.alerts) {
+    const tr = document.createElement('tr');
+    tr.className = 'clickable';
+    appendCell(tr, `#${item.id}`, 'mono');
+    appendCell(tr, shortAddr(item.sender_address), 'mono');
+    appendCell(tr, `${formatNum(item.amount, 2)} PI`, 'num');
+    appendCell(tr, `${item.risk.score}/100`, 'num');
+    const lvlClass =
+      item.risk.level === 'Tinggi'
+        ? 'state-text-err'
+        : item.risk.level === 'Sedang'
+        ? 'state-text-pending'
+        : 'state-text-ok';
+    appendCell(tr, item.risk.level, lvlClass);
+    tr.addEventListener('click', () => {
+      openDetailModal(`Analisis Risiko Transaksi #${item.id}`, [
+        ['Pengirim', item.sender_address, true, true],
+        ['Nominal', `${formatNum(item.amount, 2)} ${item.currency || 'PI'}`, true],
+        ['Skor Risiko', `${item.risk.score} / 100 (${item.risk.level})`, true],
+        ['Faktor Terdeteksi', item.risk.factors.join('; ')],
+      ]);
+    });
+    body.appendChild(tr);
+  }
+}
+
+function renderGoalsList() {
+  const container = document.getElementById('goals-list');
+  if (!container) return;
+  container.replaceChildren();
+
+  if (!state.goals || state.goals.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'empty-state';
+    empty.textContent = 'Belum ada tujuan keuangan yang ditetapkan.';
+    container.appendChild(empty);
+    return;
+  }
+
+  for (const goal of state.goals) {
+    const row = document.createElement('div');
+    row.className = 'goal-row';
+
+    const head = document.createElement('div');
+    head.className = 'goal-head';
+    const title = document.createElement('strong');
+    title.textContent = goal.title;
+    const pct = document.createElement('span');
+    pct.className = 'mono';
+    pct.textContent = `${formatNum(goal.progress_pct, 1)}%`;
+    head.appendChild(title);
+    head.appendChild(pct);
+
+    const track = document.createElement('div');
+    track.className = 'bar-track';
+    const fill = document.createElement('div');
+    fill.className = 'bar-fill';
+    fill.style.width = `${Math.max(2, Math.min(100, Number(goal.progress_pct) || 0))}%`;
+    track.appendChild(fill);
+
+    const meta = document.createElement('div');
+    meta.className = 'goal-meta';
+    const left = document.createElement('span');
+    left.textContent = `${formatNum(goal.current_amount, 2)} / ${formatNum(goal.target_amount, 2)} PI`;
+    const right = document.createElement('span');
+    right.className = 'mono';
+    right.textContent = `Horizon ${goal.horizon_months} bln · Setoran ${formatNum(goal.monthly_saving, 2)} PI/bln`;
+    meta.appendChild(left);
+    meta.appendChild(right);
+
+    row.appendChild(head);
+    row.appendChild(track);
+    row.appendChild(meta);
+    container.appendChild(row);
+  }
+}
+
+function renderComplianceAudit() {
+  const container = document.getElementById('compliance-audit-list');
+  if (!container) return;
+  container.replaceChildren();
+
+  const logs = state.compliance?.audit_log || [];
+  if (logs.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'empty-state';
+    empty.textContent = 'Belum ada catatan audit kepatuhan.';
+    container.appendChild(empty);
+    return;
+  }
+
+  for (const entry of logs) {
+    const item = document.createElement('div');
+    item.className = 'audit-item';
+
+    const left = document.createElement('div');
+    const std = document.createElement('span');
+    std.className = 'mono text-muted';
+    std.style.marginRight = '10px';
+    std.textContent = entry.standard;
+    const action = document.createElement('span');
+    action.textContent = `${entry.action} · ${entry.subject_id}`;
+    left.appendChild(std);
+    left.appendChild(action);
+
+    const time = document.createElement('span');
+    time.className = 'mono text-dim';
+    time.style.fontSize = '0.78rem';
+    time.textContent = formatTime(entry.timestamp);
+
+    item.appendChild(left);
+    item.appendChild(time);
+    container.appendChild(item);
+  }
+}
+
+function renderAegisView() {
+  const m = state.aegisMetrics;
+  if (m) {
+    const setText = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = String(val);
+    };
+    setText('aegis-replicas', m.replicas);
+    setText('aegis-rss', formatNum(m.memory_rss_mb, 2));
+    setText('aegis-heap', formatNum(m.memory_heap_used_mb, 2));
+    setText('aegis-cache-count', m.cache_entries);
+  }
+
+  const body = document.getElementById('cache-table-body');
+  if (!body) return;
+  body.replaceChildren();
+
+  if (!state.cacheEntries || state.cacheEntries.length === 0) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 3;
+    td.className = 'empty-state';
+    td.textContent = 'Cache dalam memori saat ini kosong.';
+    tr.appendChild(td);
+    body.appendChild(tr);
+    return;
+  }
+
+  for (const entry of state.cacheEntries) {
+    const tr = document.createElement('tr');
+    appendCell(tr, entry.key, 'mono');
+    const valStr = typeof entry.value === 'string' ? entry.value : JSON.stringify(entry.value);
+    const valPreview = valStr.length > 64 ? `${valStr.slice(0, 61)}...` : valStr;
+    appendCell(tr, valPreview, 'mono text-muted');
+
+    const actionTd = document.createElement('td');
+    const rmBtn = document.createElement('button');
+    rmBtn.type = 'button';
+    rmBtn.className = 'btn btn-danger btn-sm';
+    rmBtn.textContent = 'Hapus';
+    rmBtn.addEventListener('click', async () => {
+      try {
+        const res = await apiFetch('/invalidate-cache', {
+          method: 'POST',
+          body: JSON.stringify({ key: entry.key }),
+        });
+        toast(res.message);
+        await refreshAegis();
+      } catch (err) {
+        toast(err.message, 'err');
+      }
+    });
+    actionTd.appendChild(rmBtn);
+    tr.appendChild(actionTd);
+    body.appendChild(tr);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Interactive SVG Block Throughput Chart with Crosshair Tooltip
 // ---------------------------------------------------------------------------
 function renderBlockChart() {
@@ -731,7 +1222,12 @@ const COMMANDS = [
   { label: 'Buka Dompet SCP', hint: 'Navigasi', run: () => switchView('dompet') },
   { label: 'Buka Konsensus & Penjelajah Blok', hint: 'Navigasi', run: () => switchView('konsensus') },
   { label: 'Buka Buku Besar Transaksi', hint: 'Navigasi', run: () => switchView('buku-besar') },
+  { label: 'Buka Pinjaman & Kontrak Escrow', hint: 'Navigasi', run: () => switchView('pinjaman') },
+  { label: 'Buka Deteksi Risiko & Anomali', hint: 'Navigasi', run: () => switchView('risiko') },
+  { label: 'Buka Tujuan & Perencanaan Keuangan', hint: 'Navigasi', run: () => switchView('keuangan') },
+  { label: 'Buka Kepatuhan PSD2 & GDPR', hint: 'Navigasi', run: () => switchView('kepatuhan') },
   { label: 'Buka Laboratorium Kriptografi', hint: 'Navigasi', run: () => switchView('kriptografi') },
+  { label: 'Buka Skalabilitas & Cache AegisPi', hint: 'Navigasi', run: () => switchView('aegispi') },
   {
     label: 'Buat Akun Stellar Baru (G...)',
     hint: 'Aksi',
@@ -749,9 +1245,28 @@ const COMMANDS = [
     },
   },
   {
+    label: 'Sinkronisasi Blockchain Kuorum',
+    hint: 'Aksi',
+    run: () => syncChain(),
+  },
+  {
     label: 'Validasi Integritas Rantai Blok',
     hint: 'Aksi',
     run: () => validateChain(),
+  },
+  {
+    label: 'Tingkatkan Skala Cluster AegisPi',
+    hint: 'Aksi',
+    run: async () => {
+      switchView('aegispi');
+      try {
+        const res = await apiFetch('/scale-up', { method: 'POST' });
+        toast(`${res.message} Replika aktif: ${res.replicas}`);
+        await refreshAegis();
+      } catch (err) {
+        toast(err.message, 'err');
+      }
+    },
   },
 ];
 
@@ -857,6 +1372,19 @@ async function validateChain() {
     showInline('consensus-msg', msg, !res.valid);
     toast(msg, res.valid ? 'ok' : 'err');
   } catch (err) {
+    toast(err.message, 'err');
+  }
+}
+
+async function syncChain() {
+  try {
+    const res = await apiFetch('/api/blockchain/sync', { method: 'POST' });
+    const msg = `${res.message} Tinggi blok: ${res.block_height}, validator: ${res.synced_nodes}.`;
+    showInline('consensus-msg', msg);
+    toast(msg);
+    await refreshAllData();
+  } catch (err) {
+    showInline('consensus-msg', err.message, true);
     toast(err.message, 'err');
   }
 }
@@ -1260,6 +1788,28 @@ document.addEventListener('DOMContentLoaded', () => {
     if (VALID_VIEWS.has(h)) switchView(h, false);
   });
 
+  // Restore persisted sidebar collapsed preference
+  try {
+    if (localStorage.getItem(SIDEBAR_KEY) === '1') {
+      applySidebarCollapsed(true);
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  document.getElementById('sidebar-toggle')?.addEventListener('click', () => {
+    const shell = document.getElementById('app-shell');
+    const isCollapsed = shell?.classList.contains('sidebar-collapsed');
+    applySidebarCollapsed(!isCollapsed);
+  });
+
+  document.getElementById('mobile-menu-btn')?.addEventListener('click', () => {
+    document.getElementById('sidebar')?.classList.add('mobile-open');
+    document.getElementById('sidebar-backdrop')?.classList.add('open');
+  });
+
+  document.getElementById('sidebar-backdrop')?.addEventListener('click', closeMobileSidebar);
+
   // Navigation buttons
   document.querySelectorAll('[data-nav]').forEach((el) => {
     el.addEventListener('click', (e) => {
@@ -1313,6 +1863,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('run-scp-btn')?.addEventListener('click', runScpRound);
   document.getElementById('mine-block-btn')?.addEventListener('click', runScpRound);
   document.getElementById('validate-chain-btn')?.addEventListener('click', validateChain);
+  document.getElementById('sync-chain-btn')?.addEventListener('click', syncChain);
 
   // Create account
   document.getElementById('create-account-form')?.addEventListener('submit', async (e) => {
@@ -1621,6 +2172,297 @@ document.addEventListener('DOMContentLoaded', () => {
     copyText(document.getElementById('sha-output').value, 'Digest SHA-256');
   });
 
+  // Loans & Escrow
+  document.getElementById('loan-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const loan = await apiFetch('/api/loans', {
+        method: 'POST',
+        body: JSON.stringify({
+          borrower_address: document.getElementById('loan-borrower').value.trim(),
+          principal: Number(document.getElementById('loan-principal').value),
+          interest_rate_bps: Number(document.getElementById('loan-rate').value),
+          duration_days: Number(document.getElementById('loan-days').value),
+        }),
+      });
+      showInline(
+        'loan-msg',
+        `Pinjaman #${loan.id} diajukan. Estimasi pelunasan: ${formatNum(loan.total_repayable, 2)} PI.`
+      );
+      toast(`Pengajuan pinjaman #${loan.id} tercatat.`);
+      await refreshLoansAndEscrows();
+    } catch (err) {
+      showInline('loan-msg', err.message, true);
+    }
+  });
+
+  document.getElementById('escrow-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch('/api/create-escrow', {
+        method: 'POST',
+        body: JSON.stringify({
+          sender_address: document.getElementById('escrow-sender').value.trim(),
+          recipient_address: document.getElementById('escrow-recipient').value.trim(),
+          amount: Number(document.getElementById('escrow-amount').value),
+          memo: document.getElementById('escrow-memo').value.trim(),
+        }),
+      });
+      showInline('escrow-msg', `${res.message} ID Kontrak: #${res.escrow.id}.`);
+      toast(`Dana escrow #${res.escrow.id} dikunci.`);
+      await refreshAllData();
+    } catch (err) {
+      showInline('escrow-msg', err.message, true);
+    }
+  });
+
+  // Risk & Fraud Detection
+  document.getElementById('refresh-risk-btn')?.addEventListener('click', async () => {
+    await refreshRisk();
+    toast('Pemindaian risiko buku besar diperbarui.');
+  });
+
+  document.getElementById('risk-sim-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch('/api/risk/analyze', {
+        method: 'POST',
+        body: JSON.stringify({
+          sender_address: document.getElementById('risk-sender').value.trim(),
+          amount: Number(document.getElementById('risk-amount').value),
+          memo: document.getElementById('risk-memo').value.trim(),
+        }),
+      });
+      showInline(
+        'risk-sim-result',
+        `Skor Risiko: ${res.score}/100 · Tingkat: ${res.level}${res.flagged ? ' (Ditandai untuk tinjauan)' : ''}`,
+        res.flagged
+      );
+      const list = document.getElementById('risk-sim-factors');
+      if (list) {
+        list.replaceChildren();
+        for (const f of res.factors || []) {
+          const li = document.createElement('li');
+          li.textContent = f;
+          list.appendChild(li);
+        }
+        list.hidden = false;
+      }
+    } catch (err) {
+      showInline('risk-sim-result', err.message, true);
+    }
+  });
+
+  // Financial Goals & Rule-based Advisor
+  document.getElementById('goal-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const goal = await apiFetch('/api/financial-advisor/setGoal', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: document.getElementById('goal-title').value.trim(),
+          target_amount: Number(document.getElementById('goal-target').value),
+          horizon_months: Number(document.getElementById('goal-months').value),
+          account_address: document.getElementById('goal-account').value.trim(),
+        }),
+      });
+      showInline(
+        'goal-msg',
+        `Tujuan "${goal.title}" tersimpan. Rekomendasi alokasi: ${formatNum(goal.monthly_saving, 2)} PI/bulan.`
+      );
+      toast(`Tujuan "${goal.title}" ditambahkan.`);
+      document.getElementById('goal-title').value = '';
+      await refreshGoals();
+    } catch (err) {
+      showInline('goal-msg', err.message, true);
+    }
+  });
+
+  document.getElementById('advisor-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch('/api/financial-advisor/getAdvice', {
+        method: 'POST',
+        body: JSON.stringify({ text: document.getElementById('advisor-input').value.trim() }),
+      });
+      const ent = res.entities || {};
+      const meta = [
+        `Intent: ${res.intent}`,
+        ent.amount ? `Nominal: ${ent.amount} ${ent.unit || 'PI'}` : null,
+        ent.horizon_months ? `Horizon: ${ent.horizon_months} bulan` : null,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      showInline('advisor-result', `${meta} — ${res.advice}`);
+    } catch (err) {
+      showInline('advisor-result', err.message, true);
+    }
+  });
+
+  // Compliance: GDPR & PSD2
+  document.getElementById('gdpr-grant-btn')?.addEventListener('click', async () => {
+    const userId = document.getElementById('gdpr-user-id').value.trim();
+    try {
+      await apiFetch('/api/compliance/gdpr/consent', {
+        method: 'POST',
+        body: JSON.stringify({ user_id: userId, granted: true }),
+      });
+      await apiFetch('/api/compliance/gdpr/data', {
+        method: 'POST',
+        body: JSON.stringify({
+          user_id: userId,
+          data: {
+            profile: userId,
+            stellar_address: state.activeWalletAddress || null,
+            updated_at: new Date().toISOString(),
+          },
+        }),
+      });
+      showInline('gdpr-msg', `Persetujuan diberikan dan profil ${userId} disimpan.`);
+      await refreshCompliance();
+    } catch (err) {
+      showInline('gdpr-msg', err.message, true);
+    }
+  });
+
+  document.getElementById('gdpr-revoke-btn')?.addEventListener('click', async () => {
+    const userId = document.getElementById('gdpr-user-id').value.trim();
+    try {
+      await apiFetch('/api/compliance/gdpr/consent', {
+        method: 'POST',
+        body: JSON.stringify({ user_id: userId, granted: false }),
+      });
+      showInline('gdpr-msg', `Persetujuan GDPR untuk ${userId} berhasil dicabut.`);
+      await refreshCompliance();
+    } catch (err) {
+      showInline('gdpr-msg', err.message, true);
+    }
+  });
+
+  document.getElementById('gdpr-access-btn')?.addEventListener('click', async () => {
+    const userId = document.getElementById('gdpr-user-id').value.trim();
+    try {
+      const res = await apiFetch(`/api/compliance/gdpr/access?user_id=${encodeURIComponent(userId)}`);
+      showInline('gdpr-msg', `DSAR ${userId}: ${JSON.stringify(res.data)}`);
+      await refreshCompliance();
+    } catch (err) {
+      showInline('gdpr-msg', err.message, true);
+    }
+  });
+
+  document.getElementById('gdpr-delete-btn')?.addEventListener('click', async () => {
+    const userId = document.getElementById('gdpr-user-id').value.trim();
+    try {
+      const res = await apiFetch(`/api/compliance/gdpr/delete?user_id=${encodeURIComponent(userId)}`, {
+        method: 'DELETE',
+      });
+      showInline('gdpr-msg', res.message);
+      toast(res.message);
+      await refreshCompliance();
+    } catch (err) {
+      showInline('gdpr-msg', err.message, true);
+    }
+  });
+
+  document.getElementById('psd2-token-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const customerId = document.getElementById('psd2-customer-id').value.trim();
+    try {
+      const res = await apiFetch('/api/compliance/psd2/auth-token', {
+        method: 'POST',
+        body: JSON.stringify({ customer_id: customerId }),
+      });
+      const input = document.getElementById('psd2-token-input');
+      if (input) input.value = res.token;
+      showInline('psd2-token-msg', `Token SCA (${res.customer_id}): ${res.token}`);
+      toast(`Token SCA diterbitkan untuk ${customerId}.`);
+      await refreshCompliance();
+    } catch (err) {
+      showInline('psd2-token-msg', err.message, true);
+    }
+  });
+
+  document.getElementById('psd2-pay-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch('/api/compliance/psd2/initiate-payment', {
+        method: 'POST',
+        body: JSON.stringify({
+          customer_id: document.getElementById('psd2-customer-id').value.trim(),
+          token: document.getElementById('psd2-token-input').value.trim(),
+          recipient_address: document.getElementById('psd2-recipient').value.trim(),
+          amount: Number(document.getElementById('psd2-amount').value),
+        }),
+      });
+      showInline(
+        'psd2-pay-msg',
+        `${res.message} ID Pembayaran: ${res.payment.payment_id} (${formatNum(res.payment.amount, 2)} PI).`
+      );
+      toast('Pembayaran PSD2 berhasil diotorisasi.');
+      await refreshCompliance();
+    } catch (err) {
+      showInline('psd2-pay-msg', err.message, true);
+    }
+  });
+
+  // AegisPi Scalability & Cache
+  document.getElementById('scale-up-btn')?.addEventListener('click', async () => {
+    try {
+      const res = await apiFetch('/scale-up', { method: 'POST' });
+      toast(`${res.message} Replika aktif: ${res.replicas}`);
+      await refreshAegis();
+    } catch (err) {
+      toast(err.message, 'err');
+    }
+  });
+
+  document.getElementById('scale-down-btn')?.addEventListener('click', async () => {
+    try {
+      const res = await apiFetch('/scale-down', { method: 'POST' });
+      toast(`${res.message} Replika aktif: ${res.replicas}`);
+      await refreshAegis();
+    } catch (err) {
+      toast(err.message, 'err');
+    }
+  });
+
+  document.getElementById('cache-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const key = document.getElementById('cache-key').value.trim();
+    const rawVal = document.getElementById('cache-val').value.trim();
+    let parsedVal = rawVal;
+    try {
+      parsedVal = JSON.parse(rawVal);
+    } catch {
+      parsedVal = rawVal;
+    }
+    try {
+      const res = await apiFetch('/cache-data', {
+        method: 'POST',
+        body: JSON.stringify({ key, value: parsedVal }),
+      });
+      showInline('cache-msg', res.message);
+      toast(`Entri cache "${key}" disimpan.`);
+      await refreshAegis();
+    } catch (err) {
+      showInline('cache-msg', err.message, true);
+    }
+  });
+
+  document.getElementById('clear-cache-btn')?.addEventListener('click', async () => {
+    try {
+      const res = await apiFetch('/invalidate-cache', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      showInline('cache-msg', res.message);
+      toast(res.message);
+      await refreshAegis();
+    } catch (err) {
+      showInline('cache-msg', err.message, true);
+    }
+  });
+
   // Modals & Command Palette
   document.getElementById('detail-close')?.addEventListener('click', () => {
     document.getElementById('detail-overlay')?.classList.remove('open');
@@ -1631,6 +2473,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('cmd-close')?.addEventListener('click', closeCommandPalette);
   document.getElementById('footer-cmd-btn')?.addEventListener('click', openCommandPalette);
+  document.getElementById('sidebar-cmd-btn')?.addEventListener('click', openCommandPalette);
+  document.getElementById('topbar-cmd-btn')?.addEventListener('click', openCommandPalette);
   document.getElementById('cmd-overlay')?.addEventListener('click', (e) => {
     if (e.target.id === 'cmd-overlay') closeCommandPalette();
   });
@@ -1644,6 +2488,7 @@ document.addEventListener('DOMContentLoaded', () => {
       openCommandPalette();
     } else if (e.key === 'Escape') {
       closeCommandPalette();
+      closeMobileSidebar();
       document.getElementById('detail-overlay')?.classList.remove('open');
     }
   });

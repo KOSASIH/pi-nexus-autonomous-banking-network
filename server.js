@@ -1022,29 +1022,619 @@ app.get('/api/export/transactions.csv', (_req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// Secondary routes from imported repo stubbed per migration policy
+// Modules ported from the imported repository
+// (LoanProcessing, Escrow, Risk/Fraud, FinancialAdvisor, PSD2/GDPR, AegisPi)
 // ---------------------------------------------------------------------------
-const notMigrated = (_req, res) => res.status(501).json({ error: 'Not yet migrated' });
+let nextLoanId = 1;
+let nextEscrowId = 1;
+let nextGoalId = 1;
+const loans = [];
+const escrows = [];
+const financialGoals = [];
+const complianceAuditLog = [];
+const gdprConsents = new Map();
+const gdprUserData = new Map();
+const psd2Tokens = new Map();
+const psd2Payments = [];
+const aegisCache = new Map();
+const aegisState = {
+  replicas: 2,
+  minReplicas: 1,
+  maxReplicas: 16,
+  lastScaledAt: new Date().toISOString(),
+};
 
-app.post('/api/blockchain/sync', notMigrated);
-app.post('/api/create-identity', notMigrated);
-app.post('/api/create-escrow', notMigrated);
-app.post('/api/resolve-escrow', notMigrated);
-app.post('/api/financial-advisor/getAdvice', notMigrated);
-app.post('/api/financial-advisor/setGoal', notMigrated);
-app.post('/scale-up', notMigrated);
-app.post('/scale-down', notMigrated);
-app.get('/performance-metrics', notMigrated);
-app.post('/cache-data', notMigrated);
-app.post('/invalidate-cache', notMigrated);
+function logCompliance(standard, action, subjectId) {
+  complianceAuditLog.unshift({
+    id: complianceAuditLog.length + 1,
+    standard,
+    action,
+    subject_id: subjectId,
+    timestamp: new Date().toISOString(),
+  });
+  if (complianceAuditLog.length > 50) complianceAuditLog.pop();
+}
+
+function evaluateRisk({ amount, memo = '', senderAddress = '' }) {
+  const factors = [];
+  let score = 0;
+
+  if (amount > 5000) {
+    score += 45;
+    factors.push('Nominal melebihi batas pengawasan tinggi (5.000 PI)');
+  } else if (amount > 1000) {
+    score += 25;
+    factors.push('Nominal besar melebihi ambang 1.000 PI (aturan api/transactions.js)');
+  }
+
+  const lowerMemo = String(memo || '').toLowerCase();
+  if (/urgent|rahasia|reset|secret|bypass/.test(lowerMemo)) {
+    score += 20;
+    factors.push('Kata kunci sensitif terdeteksi pada memo transaksi');
+  }
+
+  if (senderAddress) {
+    const senderAcc = accountsByAddress.get(senderAddress);
+    if (!senderAcc) {
+      score += 30;
+      factors.push('Alamat pengirim belum terdaftar pada direktori akun');
+    } else if (amount > 0 && senderAcc.balance > 0 && amount / senderAcc.balance >= 0.85) {
+      score += 20;
+      factors.push('Rasio pengurasan saldo >= 85% dalam satu transaksi');
+    }
+
+    const recentCount = transactions.filter(
+      (t) =>
+        t.sender_address === senderAddress &&
+        Date.now() - new Date(t.timestamp).getTime() < 5 * 60 * 1000
+    ).length;
+    if (recentCount >= 3) {
+      score += 15;
+      factors.push(`Frekuensi tinggi: ${recentCount} transaksi dalam 5 menit terakhir`);
+    }
+  }
+
+  const clamped = Math.min(100, score);
+  const level = clamped >= 60 ? 'Tinggi' : clamped >= 25 ? 'Sedang' : 'Rendah';
+  return {
+    score: clamped,
+    level,
+    flagged: clamped >= 25,
+    factors: factors.length > 0 ? factors : ['Tidak ada indikator anomali yang terdeteksi'],
+  };
+}
+
+// Seed realistic initial records for Loans, Escrow, Goals, Compliance, and Cache
+{
+  const seedList = Array.from(accountsById.values());
+  const treasury = seedList[0];
+  const member = seedList[1];
+  const meridian = seedList[2];
+
+  if (member && meridian) {
+    loans.push({
+      id: nextLoanId++,
+      borrower_address: member.address,
+      principal: 500,
+      interest_rate_bps: 450,
+      duration_days: 90,
+      total_repayable: 505.55,
+      status: 'active',
+      created_at: new Date().toISOString(),
+    });
+    escrows.push({
+      id: nextEscrowId++,
+      sender_address: meridian.address,
+      recipient_address: member.address,
+      amount: 120,
+      memo: 'Penyelesaian kontrak lintas-orbit',
+      status: 'locked',
+      created_at: new Date().toISOString(),
+    });
+    financialGoals.push({
+      id: nextGoalId++,
+      title: 'Cadangan Likuiditas Q1',
+      target_amount: 5000,
+      current_amount: member.balance,
+      horizon_months: 6,
+      account_address: member.address,
+      monthly_saving: Number(((5000 - member.balance) / 6).toFixed(2)),
+      created_at: new Date().toISOString(),
+    });
+    gdprConsents.set('quantum-member', { granted: true, updated_at: new Date().toISOString() });
+    gdprUserData.set('quantum-member', {
+      name: 'Quantum Member',
+      email: 'member@pinexus.local',
+      address: member.address,
+    });
+    logCompliance('GDPR', 'Persetujuan awal direkam', 'quantum-member');
+    logCompliance('PSD2', 'Inisialisasi katalog rekening SCA', treasury.address.slice(0, 10) + '...');
+  }
+
+  aegisCache.set('scp:quorum_config', {
+    value: { protocol: 'SCP', version: 'v1', key_format: 'StrKey-Ed25519' },
+    updated_at: new Date().toISOString(),
+  });
+  aegisCache.set('fx:base_rates', {
+    value: { PI: 1, USD: 31.41, ETH: 0.01 },
+    updated_at: new Date().toISOString(),
+  });
+}
+
+// 1. Loan Processing (LoanProcessing.sol)
+app.get('/api/loans', (_req, res) => {
+  return res.json([...loans].reverse());
+});
+
+app.post('/api/loans', (req, res) => {
+  const borrowerAddress = String(req.body?.borrower_address || '').trim();
+  const principal = Number(req.body?.principal);
+  const interestRateBps = Number(req.body?.interest_rate_bps);
+  const durationDays = Number(req.body?.duration_days);
+
+  if (!isValidStellarAddress(borrowerAddress)) {
+    return res.status(400).json({ error: 'Alamat peminjam harus berformat Stellar SCP (G..., 56 karakter).' });
+  }
+  if (!Number.isFinite(principal) || principal <= 0) {
+    return res.status(400).json({ error: 'Pokok pinjaman harus lebih dari 0.' });
+  }
+  if (!Number.isFinite(interestRateBps) || interestRateBps < 0 || interestRateBps > 5000) {
+    return res.status(400).json({ error: 'Suku bunga (bps) harus berada antara 0 dan 5000.' });
+  }
+  if (!Number.isFinite(durationDays) || durationDays < 1 || durationDays > 3650) {
+    return res.status(400).json({ error: 'Durasi pinjaman harus antara 1 dan 3650 hari.' });
+  }
+
+  const interest = principal * (interestRateBps / 10000) * (durationDays / 365);
+  const totalRepayable = Number((principal + interest).toFixed(4));
+  const loan = {
+    id: nextLoanId++,
+    borrower_address: borrowerAddress,
+    principal,
+    interest_rate_bps: interestRateBps,
+    duration_days: durationDays,
+    total_repayable: totalRepayable,
+    status: 'pending',
+    created_at: new Date().toISOString(),
+  };
+  loans.push(loan);
+  return res.status(201).json(loan);
+});
+
+app.post('/api/loans/:id/approve', (req, res) => {
+  const id = Number(req.params.id);
+  const loan = loans.find((l) => l.id === id);
+  if (!loan) return res.status(404).json({ error: 'Pinjaman tidak ditemukan.' });
+  if (loan.status !== 'pending') {
+    return res.status(400).json({ error: `Pinjaman sudah berstatus ${loan.status}.` });
+  }
+  loan.status = 'active';
+  const acc = accountsByAddress.get(loan.borrower_address);
+  if (acc) {
+    acc.balance += loan.principal;
+    const timestamp = new Date().toISOString();
+    transactions.push({
+      id: nextTxId++,
+      sender_id: null,
+      sender_address: 'PINEXUS_LOAN_POOL',
+      receiver_id: acc.id,
+      receiver_address: acc.address,
+      amount: loan.principal,
+      currency_id: 1,
+      currency: 'PI',
+      memo: `Pencairan pinjaman #${loan.id}`,
+      status: 'pending',
+      timestamp,
+      tx_hash: sha256(`loan:${loan.id}:${acc.address}:${loan.principal}:${timestamp}`),
+    });
+  }
+  return res.json({ message: `Pinjaman #${loan.id} disetujui dan dicairkan.`, loan });
+});
+
+app.post('/api/loans/:id/repay', (req, res) => {
+  const id = Number(req.params.id);
+  const loan = loans.find((l) => l.id === id);
+  if (!loan) return res.status(404).json({ error: 'Pinjaman tidak ditemukan.' });
+  if (loan.status !== 'active') {
+    return res.status(400).json({ error: 'Hanya pinjaman aktif yang dapat dilunasi.' });
+  }
+  const acc = accountsByAddress.get(loan.borrower_address);
+  if (!acc || acc.balance < loan.total_repayable) {
+    return res.status(400).json({ error: 'Saldo peminjam tidak mencukupi untuk pelunasan penuh.' });
+  }
+  acc.balance -= loan.total_repayable;
+  loan.status = 'repaid';
+  loan.repaid_at = new Date().toISOString();
+  transactions.push({
+    id: nextTxId++,
+    sender_id: acc.id,
+    sender_address: acc.address,
+    receiver_id: null,
+    receiver_address: 'PINEXUS_LOAN_POOL',
+    amount: loan.total_repayable,
+    currency_id: 1,
+    currency: 'PI',
+    memo: `Pelunasan pinjaman #${loan.id}`,
+    status: 'pending',
+    timestamp: loan.repaid_at,
+    tx_hash: sha256(`repay:${loan.id}:${acc.address}:${loan.total_repayable}:${loan.repaid_at}`),
+  });
+  return res.json({ message: `Pinjaman #${loan.id} berhasil dilunasi.`, loan });
+});
+
+// 2. Escrow Contracts (api/app.js & Escrow.sol)
+app.get('/api/escrows', (_req, res) => {
+  return res.json([...escrows].reverse());
+});
+
+app.post('/api/create-escrow', (req, res) => {
+  const senderAddress = String(req.body?.sender_address || '').trim();
+  const recipientAddress = String(req.body?.recipient_address || '').trim();
+  const amount = Number(req.body?.amount);
+  const memo = String(req.body?.memo || '').trim().slice(0, 64);
+
+  if (!isValidStellarAddress(senderAddress) || !isValidStellarAddress(recipientAddress)) {
+    return res.status(400).json({ error: 'Alamat pengirim dan penerima harus berformat Stellar SCP (G...).' });
+  }
+  if (senderAddress === recipientAddress) {
+    return res.status(400).json({ error: 'Alamat pengirim dan penerima escrow tidak boleh sama.' });
+  }
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return res.status(400).json({ error: 'Nominal escrow harus lebih dari 0.' });
+  }
+  const sender = accountsByAddress.get(senderAddress);
+  const recipient = accountsByAddress.get(recipientAddress);
+  if (!sender || !recipient) {
+    return res.status(404).json({ error: 'Akun pengirim atau penerima tidak ditemukan.' });
+  }
+  if (sender.balance < amount) {
+    return res.status(400).json({ error: 'Saldo pengirim tidak mencukupi untuk mengunci escrow.' });
+  }
+
+  sender.balance -= amount;
+  const escrow = {
+    id: nextEscrowId++,
+    sender_address: senderAddress,
+    recipient_address: recipientAddress,
+    amount,
+    memo: memo || 'Kontrak escrow Stellar',
+    status: 'locked',
+    created_at: new Date().toISOString(),
+  };
+  escrows.push(escrow);
+  return res.status(201).json({ message: 'Dana berhasil dikunci dalam kontrak escrow.', escrow });
+});
+
+app.post('/api/resolve-escrow', (req, res) => {
+  const escrowId = Number(req.body?.escrow_id);
+  const action = String(req.body?.action || '').trim().toLowerCase();
+  const escrow = escrows.find((e) => e.id === escrowId);
+  if (!escrow) return res.status(404).json({ error: 'Escrow tidak ditemukan.' });
+  if (escrow.status !== 'locked') {
+    return res.status(400).json({ error: `Escrow sudah diselesaikan (${escrow.status}).` });
+  }
+  if (action !== 'release' && action !== 'refund') {
+    return res.status(400).json({ error: 'Tindakan harus release atau refund.' });
+  }
+
+  const targetAddr = action === 'release' ? escrow.recipient_address : escrow.sender_address;
+  const targetAcc = accountsByAddress.get(targetAddr);
+  if (targetAcc) {
+    targetAcc.balance += escrow.amount;
+  }
+  escrow.status = action === 'release' ? 'released' : 'refunded';
+  escrow.resolved_at = new Date().toISOString();
+  return res.json({
+    message: action === 'release' ? 'Escrow dilepas ke penerima.' : 'Escrow dikembalikan ke pengirim.',
+    escrow,
+  });
+});
+
+// 3. Risk Assessment & Fraud Alerts (api/transactions.js, fraud_detector.py)
+app.get('/api/risk/alerts', (_req, res) => {
+  const evaluated = transactions.map((tx) => ({
+    ...tx,
+    risk: evaluateRisk({
+      amount: tx.amount,
+      memo: tx.memo,
+      senderAddress: tx.sender_address,
+    }),
+  }));
+  const alerts = evaluated.filter((item) => item.risk.flagged).reverse();
+  const averageScore =
+    evaluated.length > 0
+      ? Number((evaluated.reduce((sum, x) => sum + x.risk.score, 0) / evaluated.length).toFixed(1))
+      : 0;
+  return res.json({
+    total_scanned: evaluated.length,
+    flagged_count: alerts.length,
+    average_score: averageScore,
+    alerts,
+  });
+});
+
+app.post('/api/risk/analyze', (req, res) => {
+  const amount = Number(req.body?.amount);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return res.status(400).json({ error: 'Nominal harus lebih dari 0.' });
+  }
+  const result = evaluateRisk({
+    amount,
+    memo: req.body?.memo || '',
+    senderAddress: String(req.body?.sender_address || '').trim(),
+  });
+  return res.json(result);
+});
+
+// 4. Financial Goals & Rule-based NLP Advisor (ai-financial-advisor/)
+app.get('/api/goals', (_req, res) => {
+  const enriched = financialGoals.map((g) => {
+    const acc = g.account_address ? accountsByAddress.get(g.account_address) : null;
+    const current = acc ? Number(acc.balance.toFixed(2)) : g.current_amount;
+    const progress = g.target_amount > 0 ? Math.min(100, Number(((current / g.target_amount) * 100).toFixed(1))) : 0;
+    return { ...g, current_amount: current, progress_pct: progress };
+  });
+  return res.json([...enriched].reverse());
+});
+
+app.post('/api/financial-advisor/setGoal', (req, res) => {
+  const title = String(req.body?.title || '').trim();
+  const targetAmount = Number(req.body?.target_amount);
+  const horizonMonths = Number(req.body?.horizon_months) || 6;
+  const accountAddress = String(req.body?.account_address || '').trim();
+
+  if (!title || !Number.isFinite(targetAmount) || targetAmount <= 0) {
+    return res.status(400).json({ error: 'Judul tujuan dan target nominal (>0) wajib diisi.' });
+  }
+  if (accountAddress && !isValidStellarAddress(accountAddress)) {
+    return res.status(400).json({ error: 'Alamat akun tujuan tidak valid.' });
+  }
+
+  const acc = accountAddress ? accountsByAddress.get(accountAddress) : null;
+  const current = acc ? acc.balance : 0;
+  const remaining = Math.max(0, targetAmount - current);
+  const goal = {
+    id: nextGoalId++,
+    title,
+    target_amount: targetAmount,
+    current_amount: Number(current.toFixed(2)),
+    horizon_months: Math.max(1, Math.min(120, Math.round(horizonMonths))),
+    account_address: accountAddress || null,
+    monthly_saving: Number((remaining / Math.max(1, Math.round(horizonMonths))).toFixed(2)),
+    created_at: new Date().toISOString(),
+  };
+  financialGoals.push(goal);
+  return res.status(201).json(goal);
+});
+
+app.post('/api/financial-advisor/getAdvice', (req, res) => {
+  const text = String(req.body?.text || '').trim();
+  if (!text) return res.status(400).json({ error: 'Teks rencana keuangan wajib diisi.' });
+
+  const amountMatch = text.match(/(\d+(?:[.,]\d+)?)\s*(pi|usd|eth)?/i);
+  const monthMatch = text.match(/(\d+)\s*(bulan|bln|month|tahun|thn)/i);
+  const lower = text.toLowerCase();
+
+  let intent = 'perencanaan_umum';
+  if (/tabung|simpan|hemat|target|goal/.test(lower)) intent = 'target_tabungan';
+  else if (/pinjam|kredit|loan|cicil/.test(lower)) intent = 'analisis_pinjaman';
+  else if (/risiko|aman|lindung|escrow/.test(lower)) intent = 'mitigasi_risiko';
+  else if (/transfer|kirim|bayar/.test(lower)) intent = 'optimasi_transfer';
+
+  const extractedAmount = amountMatch ? Number(amountMatch[1].replace(',', '.')) : null;
+  let horizonMonths = null;
+  if (monthMatch) {
+    const n = Number(monthMatch[1]);
+    horizonMonths = /tahun|thn/i.test(monthMatch[2]) ? n * 12 : n;
+  }
+
+  let suggestion = 'Gunakan pemisahan rekening antara dana operasional dan cadangan untuk meminimalkan risiko.';
+  if (extractedAmount && horizonMonths) {
+    const perMonth = (extractedAmount / horizonMonths).toFixed(2);
+    suggestion = `Untuk mencapai ${extractedAmount} PI dalam ${horizonMonths} bulan, alokasikan sekitar ${perMonth} PI per bulan ke dompet tujuan.`;
+  } else if (intent === 'analisis_pinjaman') {
+    suggestion = 'Periksa suku bunga (bps) dan pastikan total pelunasan tidak melebihi 30% arus masuk bulanan Anda.';
+  } else if (intent === 'mitigasi_risiko') {
+    suggestion = 'Gunakan kontrak escrow untuk transaksi bernilai besar agar dana baru dilepas setelah kewajiban terpenuhi.';
+  }
+
+  return res.json({
+    intent,
+    entities: {
+      amount: extractedAmount,
+      unit: amountMatch?.[2]?.toUpperCase() || (extractedAmount ? 'PI' : null),
+      horizon_months: horizonMonths,
+    },
+    advice: suggestion,
+  });
+});
+
+// 5. Compliance: GDPR & PSD2 (Compliance-with-PSD2-and-GDPR/)
+app.get('/api/compliance/gdpr/audit', (_req, res) => {
+  return res.json({
+    consents: Array.from(gdprConsents.entries()).map(([user_id, rec]) => ({ user_id, ...rec })),
+    stored_profiles: Array.from(gdprUserData.keys()),
+    audit_log: complianceAuditLog,
+  });
+});
+
+app.post('/api/compliance/gdpr/consent', (req, res) => {
+  const userId = String(req.body?.user_id || '').trim();
+  const granted = Boolean(req.body?.granted);
+  if (!userId) return res.status(400).json({ error: 'ID pengguna wajib diisi.' });
+  gdprConsents.set(userId, { granted, updated_at: new Date().toISOString() });
+  logCompliance('GDPR', granted ? 'Persetujuan diberikan' : 'Persetujuan dicabut', userId);
+  return res.json({ user_id: userId, granted });
+});
+
+app.post('/api/compliance/gdpr/data', (req, res) => {
+  const userId = String(req.body?.user_id || '').trim();
+  const payload = req.body?.data;
+  if (!userId || !payload) return res.status(400).json({ error: 'user_id dan data wajib diisi.' });
+  const consent = gdprConsents.get(userId);
+  if (!consent || !consent.granted) {
+    return res.status(403).json({ error: 'Persetujuan GDPR pengguna belum diberikan.' });
+  }
+  gdprUserData.set(userId, payload);
+  logCompliance('GDPR', 'Data pribadi disimpan', userId);
+  return res.json({ message: `Data GDPR disimpan untuk ${userId}.`, user_id: userId });
+});
+
+app.get('/api/compliance/gdpr/access', (req, res) => {
+  const userId = String(req.query?.user_id || '').trim();
+  if (!gdprUserData.has(userId)) {
+    return res.status(404).json({ error: 'Data tidak ditemukan untuk pengguna tersebut.' });
+  }
+  logCompliance('GDPR', 'Permintaan akses data (DSAR)', userId);
+  return res.json({ user_id: userId, data: gdprUserData.get(userId) });
+});
+
+app.delete('/api/compliance/gdpr/delete', (req, res) => {
+  const userId = String(req.query?.user_id || req.body?.user_id || '').trim();
+  if (!gdprUserData.has(userId) && !gdprConsents.has(userId)) {
+    return res.status(404).json({ error: 'Data pengguna tidak ditemukan.' });
+  }
+  gdprUserData.delete(userId);
+  gdprConsents.delete(userId);
+  logCompliance('GDPR', 'Penghapusan data (Right to Erasure)', userId);
+  return res.json({ message: `Seluruh data dan persetujuan untuk ${userId} telah dihapus.` });
+});
+
+app.get('/api/compliance/psd2/tokens', (_req, res) => {
+  return res.json({
+    active_sessions: Array.from(psd2Tokens.entries()).map(([customer_id, rec]) => ({
+      customer_id,
+      token_preview: rec.token.slice(0, 12) + '...',
+      created_at: rec.created_at,
+    })),
+    payments: [...psd2Payments].reverse(),
+  });
+});
+
+app.post('/api/compliance/psd2/auth-token', (req, res) => {
+  const customerId = String(req.body?.customer_id || '').trim();
+  if (!customerId) return res.status(400).json({ error: 'ID pelanggan wajib diisi.' });
+  const token = crypto.randomBytes(32).toString('hex');
+  psd2Tokens.set(customerId, { token, created_at: new Date().toISOString() });
+  logCompliance('PSD2', 'Token SCA diterbitkan', customerId);
+  return res.status(201).json({ customer_id: customerId, token });
+});
+
+app.post('/api/compliance/psd2/initiate-payment', (req, res) => {
+  const customerId = String(req.body?.customer_id || '').trim();
+  const token = String(req.body?.token || '').trim();
+  const recipientAddress = String(req.body?.recipient_address || '').trim();
+  const amount = Number(req.body?.amount);
+
+  const stored = psd2Tokens.get(customerId);
+  if (!stored || stored.token !== token) {
+    return res.status(401).json({ error: 'Token otentikasi kuat (SCA) PSD2 tidak valid.' });
+  }
+  if (!isValidStellarAddress(recipientAddress) || !Number.isFinite(amount) || amount <= 0) {
+    return res.status(400).json({ error: 'Alamat penerima Stellar SCP dan nominal positif wajib valid.' });
+  }
+
+  const payment = {
+    payment_id: crypto.randomBytes(8).toString('hex'),
+    customer_id: customerId,
+    recipient_address: recipientAddress,
+    amount,
+    status: 'authorized',
+    created_at: new Date().toISOString(),
+  };
+  psd2Payments.push(payment);
+  logCompliance('PSD2', `Inisiasi pembayaran ${amount} PI`, customerId);
+  return res.status(201).json({ message: 'Pembayaran PSD2 terotorisasi.', payment });
+});
+
+// 6. AegisPi Scalability & Cache Gateway (blockchain_integration/pi_network/AegisPi/)
+app.get('/performance-metrics', (_req, res) => {
+  const mem = process.memoryUsage();
+  return res.json({
+    replicas: aegisState.replicas,
+    min_replicas: aegisState.minReplicas,
+    max_replicas: aegisState.maxReplicas,
+    last_scaled_at: aegisState.lastScaledAt,
+    uptime_seconds: Math.floor(process.uptime()),
+    memory_rss_mb: Number((mem.rss / (1024 * 1024)).toFixed(2)),
+    memory_heap_used_mb: Number((mem.heapUsed / (1024 * 1024)).toFixed(2)),
+    cache_entries: aegisCache.size,
+    node_version: process.version,
+  });
+});
+
+app.post('/scale-up', (_req, res) => {
+  if (aegisState.replicas < aegisState.maxReplicas) {
+    aegisState.replicas += 1;
+    aegisState.lastScaledAt = new Date().toISOString();
+  }
+  return res.json({ message: 'Skala cluster ditingkatkan.', replicas: aegisState.replicas });
+});
+
+app.post('/scale-down', (_req, res) => {
+  if (aegisState.replicas > aegisState.minReplicas) {
+    aegisState.replicas -= 1;
+    aegisState.lastScaledAt = new Date().toISOString();
+  }
+  return res.json({ message: 'Skala cluster diturunkan.', replicas: aegisState.replicas });
+});
+
+app.get('/api/cache', (_req, res) => {
+  return res.json(
+    Array.from(aegisCache.entries()).map(([key, entry]) => ({
+      key,
+      value: entry.value,
+      updated_at: entry.updated_at,
+    }))
+  );
+});
+
+app.post('/cache-data', (req, res) => {
+  const key = String(req.body?.key || '').trim();
+  if (!key) return res.status(400).json({ error: 'Kunci cache wajib diisi.' });
+  aegisCache.set(key, {
+    value: req.body?.value ?? null,
+    updated_at: new Date().toISOString(),
+  });
+  return res.status(201).json({ message: `Data disimpan pada cache kunci "${key}".`, key });
+});
+
+app.post('/invalidate-cache', (req, res) => {
+  const key = String(req.body?.key || '').trim();
+  if (key) {
+    const removed = aegisCache.delete(key);
+    return res.json({ message: removed ? `Cache "${key}" dihapus.` : `Kunci "${key}" tidak ditemukan.` });
+  }
+  aegisCache.clear();
+  return res.json({ message: 'Seluruh entri cache dibersihkan.' });
+});
+
+app.post('/api/blockchain/sync', (_req, res) => {
+  return res.json({
+    message: 'Sinkronisasi blok selesai di seluruh validator kuorum.',
+    block_height: blocks.length,
+    synced_nodes: nodes.size,
+  });
+});
+
+app.post('/api/create-identity', (req, res) => {
+  const label = String(req.body?.label || 'identity').trim();
+  const address = generateStellarAddress();
+  return res.status(201).json({
+    did: `did:stellar:${address}`,
+    label,
+    stellar_address: address,
+    created_at: new Date().toISOString(),
+  });
+});
 
 // ---------------------------------------------------------------------------
 // Static frontend (Galaxy Observatory SPA)
 // ---------------------------------------------------------------------------
 app.use(express.static(path.join(__dirname, 'public')));
 
-app.get('/setting.html', (_req, res) => res.redirect('/#wallet'));
-app.get('/settings.html', (_req, res) => res.redirect('/#wallet'));
+app.get('/setting.html', (_req, res) => res.redirect('/#dompet'));
+app.get('/settings.html', (_req, res) => res.redirect('/#dompet'));
 app.get('/dashboard.html', (_req, res) => res.redirect('/#konsensus'));
 app.get('/wallet.html', (_req, res) => res.redirect('/#dompet'));
 app.get('/transaction_history.html', (_req, res) => res.redirect('/#buku-besar'));

@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Pi Nexus Autonomous Banking Network</title>
-  <meta name="description" content="Observatorium perbankan otonom bertema galaksi dengan protokol konsensus Stellar (SCP), alamat Ed25519 StrKey (G...), penjelajah blok, dan laboratorium kriptografi langsung.">
+  <meta name="description" content="Observatorium perbankan otonom bertema galaksi dengan navigasi sidebar, protokol konsensus Stellar (SCP), alamat Ed25519 StrKey (G...), pinjaman, escrow, deteksi risiko, kepatuhan PSD2/GDPR, dan skalabilitas AegisPi.">
   <meta property="og:title" content="Pi Nexus Autonomous Banking Network">
-  <meta property="og:description" content="Observatorium perbankan otonom bertema galaksi dengan protokol konsensus Stellar (SCP), alamat Ed25519 StrKey (G...), penjelajah blok, dan laboratorium kriptografi langsung.">
+  <meta property="og:description" content="Observatorium perbankan otonom bertema galaksi dengan navigasi sidebar, protokol konsensus Stellar (SCP), alamat Ed25519 StrKey (G...), pinjaman, escrow, deteksi risiko, kepatuhan PSD2/GDPR, dan skalabilitas AegisPi.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -15,692 +15,1173 @@
 </head>
 <body>
   <canvas id="galaxy-canvas" aria-hidden="true"></canvas>
+  <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
 
-  <div class="app-shell">
-    <!-- Top Bar Contract: exactly 3 zones -->
-    <header class="topbar">
-      <a href="#observatorium" class="brand-mark" data-nav="observatorium">Pi Nexus</a>
+  <div class="app-shell" id="app-shell">
+    <!-- ================================================================
+         SLEEK SIDEBAR MENU NAVIGATOR
+    ================================================================ -->
+    <aside class="sidebar" id="sidebar" aria-label="Navigasi observatorium">
+      <div class="sidebar-head">
+        <a href="#observatorium" class="brand-mark" data-nav="observatorium">
+          <span class="brand-glyph" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="4"/>
+              <ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-28 12 12)"/>
+            </svg>
+          </span>
+          <span class="brand-text">Pi Nexus</span>
+        </a>
+        <button type="button" class="sidebar-toggle" id="sidebar-toggle" title="Ciutkan atau perluas sidebar" aria-label="Ciutkan sidebar">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2"/>
+            <line x1="9" y1="3" x2="9" y2="21"/>
+          </svg>
+        </button>
+      </div>
 
-      <nav class="topbar-nav" aria-label="Navigasi utama">
-        <button type="button" class="nav-link active" data-nav="observatorium">Observatorium</button>
-        <button type="button" class="nav-link" data-nav="dompet">Dompet SCP</button>
-        <button type="button" class="nav-link" data-nav="konsensus">Konsensus</button>
-        <button type="button" class="nav-link" data-nav="buku-besar">Buku Besar</button>
-        <button type="button" class="nav-link" data-nav="kriptografi">Kriptografi</button>
+      <nav class="sidebar-nav">
+        <div class="sidebar-group">
+          <div class="sidebar-group-label">Utama</div>
+          <button type="button" class="sidebar-item active" data-nav="observatorium" title="Observatorium">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+            <span class="sidebar-label">Observatorium</span>
+          </button>
+          <button type="button" class="sidebar-item" data-nav="dompet" title="Dompet SCP">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M16 12h2M2 9h20"/></svg>
+            <span class="sidebar-label">Dompet SCP</span>
+          </button>
+          <button type="button" class="sidebar-item" data-nav="konsensus" title="Konsensus">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M10.5 7.2 6.5 15.8M13.5 7.2l4 8.6M7.5 18h9"/></svg>
+            <span class="sidebar-label">Konsensus</span>
+          </button>
+          <button type="button" class="sidebar-item" data-nav="buku-besar" title="Buku Besar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+            <span class="sidebar-label">Buku Besar</span>
+          </button>
+        </div>
+
+        <div class="sidebar-group">
+          <div class="sidebar-group-label">Protokol Repo</div>
+          <button type="button" class="sidebar-item" data-nav="pinjaman" title="Pinjaman & Escrow">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 7l9 5 9-5-9-5Z"/><path d="m3 12 9 5 9-5M3 17l9 5 9-5"/></svg>
+            <span class="sidebar-label">Pinjaman &amp; Escrow</span>
+          </button>
+          <button type="button" class="sidebar-item" data-nav="risiko" title="Deteksi Risiko">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 7v5c0 5 3.4 9 8 10 4.6-1 8-5 8-10V7l-8-4Z"/><path d="M12 9v4M12 17h.01"/></svg>
+            <span class="sidebar-label">Deteksi Risiko</span>
+          </button>
+          <button type="button" class="sidebar-item" data-nav="keuangan" title="Tujuan Keuangan">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 7-8"/><path d="M14 7h6v6"/></svg>
+            <span class="sidebar-label">Tujuan Keuangan</span>
+          </button>
+          <button type="button" class="sidebar-item" data-nav="kepatuhan" title="Kepatuhan PSD2/GDPR">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            <span class="sidebar-label">PSD2 &amp; GDPR</span>
+          </button>
+        </div>
+
+        <div class="sidebar-group">
+          <div class="sidebar-group-label">Sistem</div>
+          <button type="button" class="sidebar-item" data-nav="kriptografi" title="Kriptografi">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+            <span class="sidebar-label">Kriptografi</span>
+          </button>
+          <button type="button" class="sidebar-item" data-nav="aegispi" title="Skalabilitas AegisPi">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="1"/><rect x="3" y="14" width="18" height="6" rx="1"/><path d="M7 7h.01M7 17h.01"/></svg>
+            <span class="sidebar-label">AegisPi</span>
+          </button>
+        </div>
       </nav>
 
-      <button type="button" class="btn btn-primary btn-sm" id="topbar-cta">Buat Akun</button>
-    </header>
+      <div class="sidebar-footer">
+        <button type="button" class="sidebar-item" id="sidebar-cmd-btn" title="Palet Perintah (Ctrl+K)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="sidebar-label">Cari perintah</span>
+        </button>
+        <div class="sidebar-footer-note text-dim" style="font-size:0.75rem; padding:0 10px;">
+          Stellar SCP · Ed25519 StrKey
+        </div>
+      </div>
+    </aside>
 
-    <main class="main-content">
-      <!-- ================================================================
-           VIEW 1: OBSERVATORIUM
-      ================================================================ -->
-      <section class="view active" id="view-observatorium" data-view="observatorium">
-        <div class="hero-split">
-          <div class="hero-copy">
-            <div class="hero-meta">
-              <span>Protokol Konsensus Stellar</span>
-              <span aria-hidden="true">·</span>
-              <span>Ed25519 StrKey</span>
-              <span aria-hidden="true">·</span>
-              <span>CRC16-XModem</span>
-            </div>
-            <h1 class="hero-headline">Perbankan Otonom Berkecepatan Galaksi</h1>
-            <p class="hero-sub">
-              Infrastruktur rekening, transfer lintas-orbit, verifikasi kuorum federasi, dan laboratorium tanda tangan digital Ed25519 dalam satu observatorium real-time.
-            </p>
-            <div class="hero-actions">
-              <button type="button" class="btn btn-primary" data-action="go-create-wallet">Buat Dompet Stellar</button>
-              <button type="button" class="btn btn-secondary" data-nav="konsensus">Jelajahi Konsensus</button>
-            </div>
-            <div class="hero-hint">
-              Tekan <span class="kbd">Ctrl</span> + <span class="kbd">K</span> untuk membuka palet perintah cepat.
-            </div>
+    <!-- ================================================================
+         CONTENT SHELL
+    ================================================================ -->
+    <div class="content-shell">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="mobile-menu-btn" id="mobile-menu-btn" aria-label="Buka menu navigasi">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          </button>
+          <div class="breadcrumb">
+            <span>Pi Nexus</span>
+            <span aria-hidden="true">/</span>
+            <strong id="active-breadcrumb">Observatorium</strong>
           </div>
+        </div>
 
-          <div class="media-frame">
-            <img
-              src="/assets/images/hero_galaxy.jpg"
-              alt="Citra galaksi spiral observatorium Pi Nexus dengan bintang biru sian dan debu keemasan"
-              referrerpolicy="no-referrer"
-            >
-            <div class="media-scrim">
-              <div class="media-caption">
-                <span>Jaringan Federasi Pi Nexus</span>
+        <div class="topbar-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="topbar-cmd-btn">Perintah</button>
+          <button type="button" class="btn btn-primary btn-sm" id="topbar-cta">Buat Akun</button>
+        </div>
+      </header>
+
+      <main class="main-content">
+        <!-- ================================================================
+             VIEW 1: OBSERVATORIUM
+        ================================================================ -->
+        <section class="view active" id="view-observatorium" data-view="observatorium">
+          <div class="hero-split">
+            <div class="hero-copy">
+              <div class="hero-meta">
+                <span>Protokol Konsensus Stellar</span>
                 <span aria-hidden="true">·</span>
-                <span id="hero-node-summary">4 node validator aktif</span>
+                <span>Ed25519 StrKey</span>
+                <span aria-hidden="true">·</span>
+                <span>CRC16-XModem</span>
               </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="kpi-strip" aria-label="Ringkasan metrik jaringan">
-          <div class="kpi-cell">
-            <div class="kpi-label">Akun Terdaftar</div>
-            <div class="kpi-value"><span id="kpi-accounts">-</span><span class="kpi-unit">akun</span></div>
-            <div class="kpi-note">Format publik G... 56 karakter</div>
-          </div>
-          <div class="kpi-cell">
-            <div class="kpi-label">Total Transaksi</div>
-            <div class="kpi-value"><span id="kpi-transactions">-</span><span class="kpi-unit">tx</span></div>
-            <div class="kpi-note" id="kpi-pending-note">Memuat antrean pending...</div>
-          </div>
-          <div class="kpi-cell">
-            <div class="kpi-label">Volume Beredar</div>
-            <div class="kpi-value"><span id="kpi-volume">-</span><span class="kpi-unit">PI</span></div>
-            <div class="kpi-note">Akumulasi seluruh transfer ledger</div>
-          </div>
-          <div class="kpi-cell">
-            <div class="kpi-label">Blok Tervalidasi</div>
-            <div class="kpi-value"><span id="kpi-blocks">-</span><span class="kpi-unit">blok</span></div>
-            <div class="kpi-note">Rantai hash SHA-256 terverifikasi</div>
-          </div>
-        </div>
-
-        <!-- Asymmetric Split Console: SCP Orbital Mesh -->
-        <div class="section-block">
-          <div class="section-header">
-            <div>
-              <p class="section-kicker">01. Simulasi Topologi Federasi</p>
-              <h2 class="section-title">Peta Kuorum Konsensus Stellar</h2>
-              <p class="section-desc">
-                Klik node validator pada kanvas untuk memeriksa irisan kuorumnya, atau jalankan putaran konsensus SCP untuk memfinalisasi seluruh transaksi yang tertunda menjadi blok baru.
+              <h1 class="hero-headline">Perbankan Otonom Berkecepatan Galaksi</h1>
+              <p class="hero-sub">
+                Platform terpadu yang menyatukan rekening Stellar SCP, pinjaman dan escrow, deteksi risiko, perencanaan tujuan keuangan, kepatuhan PSD2/GDPR, serta manajemen cluster AegisPi.
               </p>
-            </div>
-            <button type="button" class="btn btn-primary" id="run-scp-btn">Jalankan Putaran Konsensus</button>
-          </div>
-
-          <div class="console-split">
-            <aside class="panel console-sidebar">
-              <div>
-                <div class="kpi-label">Tahapan Putaran SCP</div>
-                <ul class="phase-list" id="scp-phase-list">
-                  <li class="phase-step" data-phase="nominate">1. Nominasi</li>
-                  <li class="phase-step" data-phase="prepare">2. Persiapan</li>
-                  <li class="phase-step" data-phase="commit">3. Komit</li>
-                  <li class="phase-step" data-phase="externalize">4. Finalisasi</li>
-                </ul>
+              <div class="hero-actions">
+                <button type="button" class="btn btn-primary" data-action="go-create-wallet">Buat Dompet Stellar</button>
+                <button type="button" class="btn btn-secondary" data-nav="konsensus">Jelajahi Konsensus</button>
               </div>
+              <div class="hero-hint">
+                Tekan <span class="kbd">Ctrl</span> + <span class="kbd">K</span> untuk berpindah cepat antar sepuluh modul.
+              </div>
+            </div>
 
-              <hr class="divider">
-
-              <div>
-                <div class="kpi-label">Lapisan Visual</div>
-                <div class="layer-toggles">
-                  <label class="toggle-row">
-                    <span>Jalur Irisan Kuorum</span>
-                    <input type="checkbox" id="layer-quorum" checked>
-                  </label>
-                  <label class="toggle-row">
-                    <span>Aliran Paket Konsensus</span>
-                    <input type="checkbox" id="layer-beams" checked>
-                  </label>
-                  <label class="toggle-row">
-                    <span>Orbit Gravitasi</span>
-                    <input type="checkbox" id="layer-orbits" checked>
-                  </label>
+            <div class="media-frame">
+              <img
+                src="/assets/images/hero_galaxy.jpg"
+                alt="Citra galaksi spiral observatorium Pi Nexus dengan bintang biru sian dan debu keemasan"
+                referrerpolicy="no-referrer"
+              >
+              <div class="media-scrim">
+                <div class="media-caption">
+                  <span>Jaringan Federasi Pi Nexus</span>
+                  <span aria-hidden="true">·</span>
+                  <span id="hero-node-summary">4 node validator aktif</span>
                 </div>
               </div>
+            </div>
+          </div>
 
-              <hr class="divider">
+          <div class="kpi-strip" aria-label="Ringkasan metrik jaringan">
+            <div class="kpi-cell">
+              <div class="kpi-label">Akun Terdaftar</div>
+              <div class="kpi-value"><span id="kpi-accounts">-</span><span class="kpi-unit">akun</span></div>
+              <div class="kpi-note">Format publik G... 56 karakter</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Total Transaksi</div>
+              <div class="kpi-value"><span id="kpi-transactions">-</span><span class="kpi-unit">tx</span></div>
+              <div class="kpi-note" id="kpi-pending-note">Memuat antrean pending...</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Volume Beredar</div>
+              <div class="kpi-value"><span id="kpi-volume">-</span><span class="kpi-unit">PI</span></div>
+              <div class="kpi-note">Akumulasi seluruh transfer ledger</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Blok Tervalidasi</div>
+              <div class="kpi-value"><span id="kpi-blocks">-</span><span class="kpi-unit">blok</span></div>
+              <div class="kpi-note">Rantai hash SHA-256 terverifikasi</div>
+            </div>
+          </div>
 
-              <div id="selected-node-inspector">
-                <div class="kpi-label">Inspektor Node Validator</div>
-                <p class="text-muted" style="font-size:0.84rem; margin:6px 0 0;">
-                  Pilih salah satu node pada peta orbit di sebelah kanan untuk melihat rincian region dan ambang kuorumnya.
+          <div class="section-block">
+            <div class="section-header">
+              <div>
+                <p class="section-kicker">01. Simulasi Topologi Federasi</p>
+                <h2 class="section-title">Peta Kuorum Konsensus Stellar</h2>
+                <p class="section-desc">
+                  Klik node validator pada kanvas untuk memeriksa irisan kuorumnya, atau jalankan putaran konsensus SCP untuk memfinalisasi seluruh transaksi yang tertunda menjadi blok baru.
                 </p>
               </div>
-            </aside>
+              <button type="button" class="btn btn-primary" id="run-scp-btn">Jalankan Putaran Konsensus</button>
+            </div>
 
-            <div class="canvas-stage">
-              <div class="canvas-hud-top">
-                <span class="canvas-coord" id="mesh-coords">Koordinat orbit: 0.00, 0.00</span>
-                <button type="button" class="btn btn-ghost btn-sm" id="reset-mesh-btn">Reset Tampilan</button>
-              </div>
-              <canvas id="scp-mesh-canvas" aria-label="Visualisasi orbit node konsensus Stellar"></canvas>
-              <div class="canvas-hud-bottom">
-                <span id="mesh-status">Siap menjalankan putaran konsensus SCP.</span>
-                <span class="mono" id="mesh-node-count">0 node</span>
+            <div class="console-split">
+              <aside class="panel console-sidebar">
+                <div>
+                  <div class="kpi-label">Tahapan Putaran SCP</div>
+                  <ul class="phase-list" id="scp-phase-list">
+                    <li class="phase-step" data-phase="nominate">1. Nominasi</li>
+                    <li class="phase-step" data-phase="prepare">2. Persiapan</li>
+                    <li class="phase-step" data-phase="commit">3. Komit</li>
+                    <li class="phase-step" data-phase="externalize">4. Finalisasi</li>
+                  </ul>
+                </div>
+
+                <hr class="divider">
+
+                <div>
+                  <div class="kpi-label">Lapisan Visual</div>
+                  <div class="layer-toggles">
+                    <label class="toggle-row">
+                      <span>Jalur Irisan Kuorum</span>
+                      <input type="checkbox" id="layer-quorum" checked>
+                    </label>
+                    <label class="toggle-row">
+                      <span>Aliran Paket Konsensus</span>
+                      <input type="checkbox" id="layer-beams" checked>
+                    </label>
+                    <label class="toggle-row">
+                      <span>Orbit Gravitasi</span>
+                      <input type="checkbox" id="layer-orbits" checked>
+                    </label>
+                  </div>
+                </div>
+
+                <hr class="divider">
+
+                <div id="selected-node-inspector">
+                  <div class="kpi-label">Inspektor Node Validator</div>
+                  <p class="text-muted" style="font-size:0.84rem; margin:6px 0 0;">
+                    Pilih salah satu node pada peta orbit di sebelah kanan untuk melihat rincian region dan ambang kuorumnya.
+                  </p>
+                </div>
+              </aside>
+
+              <div class="canvas-stage">
+                <div class="canvas-hud-top">
+                  <span class="canvas-coord" id="mesh-coords">Koordinat orbit: 0.00, 0.00</span>
+                  <button type="button" class="btn btn-ghost btn-sm" id="reset-mesh-btn">Reset Tampilan</button>
+                </div>
+                <canvas id="scp-mesh-canvas" aria-label="Visualisasi orbit node konsensus Stellar"></canvas>
+                <div class="canvas-hud-bottom">
+                  <span id="mesh-status">Siap menjalankan putaran konsensus SCP.</span>
+                  <span class="mono" id="mesh-node-count">0 node</span>
+                </div>
               </div>
             </div>
           </div>
-        </div>
 
-        <!-- Bottom Dual Insights -->
-        <div class="section-block dual-split">
-          <div class="panel">
-            <div class="section-kicker">02. Telemetri Rantai</div>
-            <h3 class="section-title" style="font-size:1.25rem;">Aktivitas Transaksi per Blok</h3>
-            <p class="section-desc" style="font-size:0.86rem;">
-              Arahkan kursor pada grafik untuk membaca indeks blok, jumlah transaksi, dan potongan hash SHA-256.
-            </p>
-            <div class="chart-wrap" id="block-chart-wrap">
-              <svg id="block-chart-svg" class="chart-svg" role="img" aria-label="Grafik jumlah transaksi per blok"></svg>
-              <div id="block-chart-tooltip" class="chart-tooltip" hidden></div>
+          <div class="section-block dual-split">
+            <div class="panel">
+              <div class="section-kicker">02. Telemetri Rantai</div>
+              <h3 class="section-title" style="font-size:1.25rem;">Aktivitas Transaksi per Blok</h3>
+              <p class="section-desc" style="font-size:0.86rem;">
+                Arahkan kursor pada grafik untuk membaca indeks blok, jumlah transaksi, dan potongan hash SHA-256.
+              </p>
+              <div class="chart-wrap" id="block-chart-wrap">
+                <svg id="block-chart-svg" class="chart-svg" role="img" aria-label="Grafik jumlah transaksi per blok"></svg>
+                <div id="block-chart-tooltip" class="chart-tooltip" hidden></div>
+              </div>
+            </div>
+
+            <div class="panel" style="display:flex; flex-direction:column; justify-content:space-between;">
+              <div>
+                <div class="media-frame" style="min-height:180px; height:180px; margin-bottom:16px;">
+                  <img
+                    src="/assets/images/scp_core.jpg"
+                    alt="Model inti konsensus orbital Stellar Consensus Protocol"
+                    referrerpolicy="no-referrer"
+                  >
+                </div>
+                <div class="section-kicker">03. Keamanan Bizantium</div>
+                <h3 class="section-title" style="font-size:1.15rem;">Kapasitas Toleransi Kuorum</h3>
+              </div>
+              <div class="formula-list">
+                <div>
+                  <div class="formula-item-label">Node Aktif (n)</div>
+                  <div class="formula-item-val" id="bft-n">-</div>
+                </div>
+                <div>
+                  <div class="formula-item-label">Toleransi Fault (f)</div>
+                  <div class="formula-item-val" id="bft-f">-</div>
+                </div>
+                <div>
+                  <div class="formula-item-label">Ambang Kuorum (q)</div>
+                  <div class="formula-item-val" id="bft-q">-</div>
+                </div>
+              </div>
             </div>
           </div>
+        </section>
 
-          <div class="panel" style="display:flex; flex-direction:column; justify-content:space-between;">
+        <!-- ================================================================
+             VIEW 2: DOMPET SCP
+        ================================================================ -->
+        <section class="view" id="view-dompet" data-view="dompet">
+          <div class="section-header">
             <div>
-              <div class="media-frame" style="min-height:180px; height:180px; margin-bottom:16px;">
-                <img
-                  src="/assets/images/scp_core.jpg"
-                  alt="Model inti konsensus orbital Stellar Consensus Protocol"
-                  referrerpolicy="no-referrer"
-                >
-              </div>
-              <div class="section-kicker">03. Keamanan Bizantium</div>
-              <h3 class="section-title" style="font-size:1.15rem;">Kapasitas Toleransi Kuorum</h3>
-            </div>
-            <div class="formula-list">
-              <div>
-                <div class="formula-item-label">Node Aktif (n)</div>
-                <div class="formula-item-val" id="bft-n">-</div>
-              </div>
-              <div>
-                <div class="formula-item-label">Toleransi Fault (f)</div>
-                <div class="formula-item-val" id="bft-f">-</div>
-              </div>
-              <div>
-                <div class="formula-item-label">Ambang Kuorum (q)</div>
-                <div class="formula-item-val" id="bft-q">-</div>
-              </div>
+              <p class="section-kicker">Manajemen Aset &amp; Identitas</p>
+              <h1 class="section-title">Dompet Stellar Consensus Protocol</h1>
+              <p class="section-desc">
+                Setiap rekening menggunakan kunci publik Ed25519 sepanjang 56 karakter berawalan <span class="mono">G</span> dengan perlindungan checksum CRC16-XModem.
+              </p>
             </div>
           </div>
-        </div>
-      </section>
 
-      <!-- ================================================================
-           VIEW 2: DOMPET SCP
-      ================================================================ -->
-      <section class="view" id="view-dompet" data-view="dompet">
-        <div class="section-header">
-          <div>
-            <p class="section-kicker">Manajemen Aset & Identitas</p>
-            <h1 class="section-title">Dompet Stellar Consensus Protocol</h1>
-            <p class="section-desc">
-              Setiap rekening menggunakan kunci publik Ed25519 asli sepanjang 56 karakter berawalan <span class="mono">G</span> dengan perlindungan checksum CRC16-XModem.
-            </p>
-          </div>
-        </div>
-
-        <div class="wallet-top-grid">
-          <div class="panel">
-            <h2 class="section-title" style="font-size:1.2rem;">Buat Akun Baru</h2>
-            <form id="create-account-form" class="form-grid" style="margin-top:14px;">
-              <div class="field">
-                <label for="new-identity">Identitas Pengguna</label>
-                <input type="text" id="new-identity" placeholder="contoh: pioneer_nusantara" required>
-              </div>
-              <div>
-                <button type="submit" class="btn btn-primary">Buat Alamat Stellar (G...)</button>
-              </div>
-            </form>
-
-            <div class="identicon-row" id="active-wallet-box">
-              <div class="identicon-box" id="active-identicon" aria-hidden="true"></div>
-              <div style="min-width:0; flex:1;">
-                <div class="kpi-label" id="active-wallet-label">Belum ada dompet aktif dipilih</div>
-                <div class="wallet-addr-text" id="active-wallet-addr">Pilih akun dari direktori di bawah atau buat akun baru.</div>
-              </div>
-              <button type="button" class="btn btn-ghost btn-sm" id="copy-active-addr" hidden>Salin</button>
-            </div>
-            <div id="create-account-msg" class="inline-msg" hidden></div>
-          </div>
-
-          <div class="media-frame">
-            <img
-              src="/assets/images/stellar_vault.jpg"
-              alt="Modul brankas kriptografi perangkat keras berbahan obsidian dan aluminium"
-              referrerpolicy="no-referrer"
-            >
-            <div class="media-scrim">
-              <div class="media-caption">
-                <span>StrKey Ed25519</span>
-                <span aria-hidden="true">·</span>
-                <span>Version Byte 0x30</span>
-                <span aria-hidden="true">·</span>
-                <span>Checksum 16-bit</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="wallet-actions-grid">
-          <div class="panel">
-            <div class="segmented" role="tablist" aria-label="Aksi dompet">
-              <button type="button" class="seg-btn active" data-wallet-tab="transfer">Transfer</button>
-              <button type="button" class="seg-btn" data-wallet-tab="deposit">Deposit</button>
-              <button type="button" class="seg-btn" data-wallet-tab="withdraw">Tarik Dana</button>
-              <button type="button" class="seg-btn" data-wallet-tab="balance">Cek Saldo</button>
-              <button type="button" class="seg-btn" data-wallet-tab="converter">Konverter</button>
-            </div>
-
-            <div class="tab-pane active" data-wallet-pane="transfer">
-              <form id="transfer-form" class="form-grid">
+          <div class="wallet-top-grid">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.2rem;">Buat Akun Baru</h2>
+              <form id="create-account-form" class="form-grid" style="margin-top:14px;">
                 <div class="field">
-                  <label for="tx-from">Alamat Pengirim (G...)</label>
-                  <input type="text" id="tx-from" class="mono" placeholder="G..." required>
+                  <label for="new-identity">Identitas Pengguna</label>
+                  <input type="text" id="new-identity" placeholder="contoh: pioneer_nusantara" required>
                 </div>
-                <div class="field">
-                  <label for="tx-to">Alamat Penerima (G...)</label>
-                  <input type="text" id="tx-to" class="mono" placeholder="G..." required>
+                <div>
+                  <button type="submit" class="btn btn-primary">Buat Alamat Stellar (G...)</button>
                 </div>
-                <div class="form-row-2">
+              </form>
+
+              <div class="identicon-row" id="active-wallet-box">
+                <div class="identicon-box" id="active-identicon" aria-hidden="true"></div>
+                <div style="min-width:0; flex:1;">
+                  <div class="kpi-label" id="active-wallet-label">Belum ada dompet aktif dipilih</div>
+                  <div class="wallet-addr-text" id="active-wallet-addr">Pilih akun dari direktori di bawah atau buat akun baru.</div>
+                </div>
+                <button type="button" class="btn btn-ghost btn-sm" id="copy-active-addr" hidden>Salin</button>
+              </div>
+              <div id="create-account-msg" class="inline-msg" hidden></div>
+            </div>
+
+            <div class="media-frame">
+              <img
+                src="/assets/images/stellar_vault.jpg"
+                alt="Modul brankas kriptografi perangkat keras berbahan obsidian dan aluminium"
+                referrerpolicy="no-referrer"
+              >
+              <div class="media-scrim">
+                <div class="media-caption">
+                  <span>StrKey Ed25519</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Version Byte 0x30</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Checksum 16-bit</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="wallet-actions-grid">
+            <div class="panel">
+              <div class="segmented" role="tablist" aria-label="Aksi dompet">
+                <button type="button" class="seg-btn active" data-wallet-tab="transfer">Transfer</button>
+                <button type="button" class="seg-btn" data-wallet-tab="deposit">Deposit</button>
+                <button type="button" class="seg-btn" data-wallet-tab="withdraw">Tarik Dana</button>
+                <button type="button" class="seg-btn" data-wallet-tab="balance">Cek Saldo</button>
+                <button type="button" class="seg-btn" data-wallet-tab="converter">Konverter</button>
+              </div>
+
+              <div class="tab-pane active" data-wallet-pane="transfer">
+                <form id="transfer-form" class="form-grid">
                   <div class="field">
-                    <label for="tx-amount">Nominal (PI)</label>
-                    <input type="number" id="tx-amount" min="0.01" step="0.01" placeholder="50.00" required>
+                    <label for="tx-from">Alamat Pengirim (G...)</label>
+                    <input type="text" id="tx-from" class="mono" placeholder="G..." required>
                   </div>
                   <div class="field">
-                    <label for="tx-memo">Memo (Opsional)</label>
-                    <input type="text" id="tx-memo" maxlength="64" placeholder="Pembayaran riset">
+                    <label for="tx-to">Alamat Penerima (G...)</label>
+                    <input type="text" id="tx-to" class="mono" placeholder="G..." required>
                   </div>
-                </div>
-                <button type="submit" class="btn btn-primary">Kirim Transfer</button>
-              </form>
-              <div id="transfer-msg" class="inline-msg" hidden></div>
-            </div>
+                  <div class="form-row-2">
+                    <div class="field">
+                      <label for="tx-amount">Nominal (PI)</label>
+                      <input type="number" id="tx-amount" min="0.01" step="0.01" placeholder="50.00" required>
+                    </div>
+                    <div class="field">
+                      <label for="tx-memo">Memo (Opsional)</label>
+                      <input type="text" id="tx-memo" maxlength="64" placeholder="Pembayaran riset">
+                    </div>
+                  </div>
+                  <button type="submit" class="btn btn-primary">Kirim Transfer</button>
+                </form>
+                <div id="transfer-msg" class="inline-msg" hidden></div>
+              </div>
 
-            <div class="tab-pane" data-wallet-pane="deposit">
-              <form id="deposit-form" class="form-grid">
-                <div class="field">
-                  <label for="dep-addr">Alamat Akun (G...)</label>
-                  <input type="text" id="dep-addr" class="mono" placeholder="G..." required>
-                </div>
-                <div class="field">
-                  <label for="dep-amount">Nominal Deposit (PI)</label>
-                  <input type="number" id="dep-amount" min="0.01" step="0.01" placeholder="100.00" required>
-                </div>
-                <button type="submit" class="btn btn-primary">Proses Deposit</button>
-              </form>
-              <div id="deposit-msg" class="inline-msg" hidden></div>
-            </div>
-
-            <div class="tab-pane" data-wallet-pane="withdraw">
-              <form id="withdraw-form" class="form-grid">
-                <div class="field">
-                  <label for="wd-addr">Alamat Akun (G...)</label>
-                  <input type="text" id="wd-addr" class="mono" placeholder="G..." required>
-                </div>
-                <div class="field">
-                  <label for="wd-amount">Nominal Penarikan (PI)</label>
-                  <input type="number" id="wd-amount" min="0.01" step="0.01" placeholder="25.00" required>
-                </div>
-                <button type="submit" class="btn btn-primary">Tarik Dana</button>
-              </form>
-              <div id="withdraw-msg" class="inline-msg" hidden></div>
-            </div>
-
-            <div class="tab-pane" data-wallet-pane="balance">
-              <form id="balance-form" class="form-grid">
-                <div class="field">
-                  <label for="bal-addr">Alamat Akun (G...)</label>
-                  <input type="text" id="bal-addr" class="mono" placeholder="G..." required>
-                </div>
-                <button type="submit" class="btn btn-primary">Periksa Saldo</button>
-              </form>
-              <div id="balance-msg" class="inline-msg" hidden></div>
-            </div>
-
-            <div class="tab-pane" data-wallet-pane="converter">
-              <div class="form-grid">
-                <div class="form-row-2">
+              <div class="tab-pane" data-wallet-pane="deposit">
+                <form id="deposit-form" class="form-grid">
                   <div class="field">
-                    <label for="conv-amount">Jumlah</label>
-                    <input type="number" id="conv-amount" value="100" min="0" step="0.01">
+                    <label for="dep-addr">Alamat Akun (G...)</label>
+                    <input type="text" id="dep-addr" class="mono" placeholder="G..." required>
                   </div>
                   <div class="field">
-                    <label for="conv-from">Dari Mata Uang</label>
-                    <select id="conv-from">
-                      <option value="PI">PI</option>
-                      <option value="USD">USD</option>
-                      <option value="ETH">ETH</option>
-                    </select>
+                    <label for="dep-amount">Nominal Deposit (PI)</label>
+                    <input type="number" id="dep-amount" min="0.01" step="0.01" placeholder="100.00" required>
                   </div>
+                  <button type="submit" class="btn btn-primary">Proses Deposit</button>
+                </form>
+                <div id="deposit-msg" class="inline-msg" hidden></div>
+              </div>
+
+              <div class="tab-pane" data-wallet-pane="withdraw">
+                <form id="withdraw-form" class="form-grid">
+                  <div class="field">
+                    <label for="wd-addr">Alamat Akun (G...)</label>
+                    <input type="text" id="wd-addr" class="mono" placeholder="G..." required>
+                  </div>
+                  <div class="field">
+                    <label for="wd-amount">Nominal Penarikan (PI)</label>
+                    <input type="number" id="wd-amount" min="0.01" step="0.01" placeholder="25.00" required>
+                  </div>
+                  <button type="submit" class="btn btn-primary">Tarik Dana</button>
+                </form>
+                <div id="withdraw-msg" class="inline-msg" hidden></div>
+              </div>
+
+              <div class="tab-pane" data-wallet-pane="balance">
+                <form id="balance-form" class="form-grid">
+                  <div class="field">
+                    <label for="bal-addr">Alamat Akun (G...)</label>
+                    <input type="text" id="bal-addr" class="mono" placeholder="G..." required>
+                  </div>
+                  <button type="submit" class="btn btn-primary">Periksa Saldo</button>
+                </form>
+                <div id="balance-msg" class="inline-msg" hidden></div>
+              </div>
+
+              <div class="tab-pane" data-wallet-pane="converter">
+                <div class="form-grid">
+                  <div class="form-row-2">
+                    <div class="field">
+                      <label for="conv-amount">Jumlah</label>
+                      <input type="number" id="conv-amount" value="100" min="0" step="0.01">
+                    </div>
+                    <div class="field">
+                      <label for="conv-from">Dari Mata Uang</label>
+                      <select id="conv-from">
+                        <option value="PI">PI</option>
+                        <option value="USD">USD</option>
+                        <option value="ETH">ETH</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div id="converter-results" class="byte-grid"></div>
                 </div>
-                <div id="converter-results" class="byte-grid"></div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Akses &amp; Profil Akun</h2>
+              <p class="section-desc" id="auth-summary" style="font-size:0.84rem; margin-bottom:14px;">
+                Belum masuk. Daftar atau masuk untuk mendapatkan token sesi JWT.
+              </p>
+
+              <div class="segmented" style="margin-bottom:14px;">
+                <button type="button" class="seg-btn active" data-auth-tab="register">Daftar</button>
+                <button type="button" class="seg-btn" data-auth-tab="login">Masuk</button>
+                <button type="button" class="seg-btn" data-auth-tab="profile">Profil</button>
+              </div>
+
+              <div class="tab-pane active" data-auth-pane="register">
+                <form id="register-form" class="form-grid">
+                  <div class="field">
+                    <label for="reg-username">Username</label>
+                    <input type="text" id="reg-username" required>
+                  </div>
+                  <div class="field">
+                    <label for="reg-email">Email</label>
+                    <input type="email" id="reg-email" required>
+                  </div>
+                  <div class="field">
+                    <label for="reg-password">Kata Sandi (min. 6 karakter)</label>
+                    <input type="password" id="reg-password" minlength="6" required>
+                  </div>
+                  <button type="submit" class="btn btn-secondary">Daftar Akun</button>
+                </form>
+                <div id="register-msg" class="inline-msg" hidden></div>
+              </div>
+
+              <div class="tab-pane" data-auth-pane="login">
+                <form id="login-form" class="form-grid">
+                  <div class="field">
+                    <label for="login-identifier">Username atau Email</label>
+                    <input type="text" id="login-identifier" required>
+                  </div>
+                  <div class="field">
+                    <label for="login-password">Kata Sandi</label>
+                    <input type="password" id="login-password" required>
+                  </div>
+                  <button type="submit" class="btn btn-secondary">Masuk</button>
+                </form>
+                <div id="login-msg" class="inline-msg" hidden></div>
+              </div>
+
+              <div class="tab-pane" data-auth-pane="profile">
+                <form id="settings-form" class="form-grid">
+                  <div class="field">
+                    <label for="profile-username">Perbarui Username</label>
+                    <input type="text" id="profile-username" required>
+                  </div>
+                  <div class="toolbar-group">
+                    <button type="submit" class="btn btn-secondary">Simpan Perubahan</button>
+                    <button type="button" class="btn btn-danger" id="logout-btn" hidden>Keluar</button>
+                  </div>
+                </form>
+                <div id="profile-msg" class="inline-msg" hidden></div>
               </div>
             </div>
           </div>
 
-          <!-- Auth & Profile Card -->
-          <div class="panel">
-            <h2 class="section-title" style="font-size:1.15rem;">Akses & Profil Akun</h2>
-            <p class="section-desc" id="auth-summary" style="font-size:0.84rem; margin-bottom:14px;">
-              Belum masuk. Daftar atau masuk untuk mendapatkan token sesi JWT.
-            </p>
-
-            <div class="segmented" style="margin-bottom:14px;">
-              <button type="button" class="seg-btn active" data-auth-tab="register">Daftar</button>
-              <button type="button" class="seg-btn" data-auth-tab="login">Masuk</button>
-              <button type="button" class="seg-btn" data-auth-tab="profile">Profil</button>
-            </div>
-
-            <div class="tab-pane active" data-auth-pane="register">
-              <form id="register-form" class="form-grid">
-                <div class="field">
-                  <label for="reg-username">Username</label>
-                  <input type="text" id="reg-username" required>
-                </div>
-                <div class="field">
-                  <label for="reg-email">Email</label>
-                  <input type="email" id="reg-email" required>
-                </div>
-                <div class="field">
-                  <label for="reg-password">Kata Sandi (min. 6 karakter)</label>
-                  <input type="password" id="reg-password" minlength="6" required>
-                </div>
-                <button type="submit" class="btn btn-secondary">Daftar Akun</button>
-              </form>
-              <div id="register-msg" class="inline-msg" hidden></div>
-            </div>
-
-            <div class="tab-pane" data-auth-pane="login">
-              <form id="login-form" class="form-grid">
-                <div class="field">
-                  <label for="login-identifier">Username atau Email</label>
-                  <input type="text" id="login-identifier" required>
-                </div>
-                <div class="field">
-                  <label for="login-password">Kata Sandi</label>
-                  <input type="password" id="login-password" required>
-                </div>
-                <button type="submit" class="btn btn-secondary">Masuk</button>
-              </form>
-              <div id="login-msg" class="inline-msg" hidden></div>
-            </div>
-
-            <div class="tab-pane" data-auth-pane="profile">
-              <form id="settings-form" class="form-grid">
-                <div class="field">
-                  <label for="profile-username">Perbarui Username</label>
-                  <input type="text" id="profile-username" required>
-                </div>
-                <div class="toolbar-group">
-                  <button type="submit" class="btn btn-secondary">Simpan Perubahan</button>
-                  <button type="button" class="btn btn-danger" id="logout-btn" hidden>Keluar</button>
-                </div>
-              </form>
-              <div id="profile-msg" class="inline-msg" hidden></div>
+          <div class="section-block panel">
+            <h2 class="section-title" style="font-size:1.2rem; margin-bottom:6px;">Direktori Akun Aktif</h2>
+            <p class="section-desc" style="font-size:0.84rem; margin-bottom:14px;">Klik baris untuk mengisi alamat ke formulir dompet secara otomatis.</p>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Identitas</th>
+                    <th>Alamat Stellar SCP (G...)</th>
+                    <th class="num">Saldo</th>
+                    <th>Tindakan</th>
+                  </tr>
+                </thead>
+                <tbody id="wallet-accounts-body"></tbody>
+              </table>
             </div>
           </div>
-        </div>
+        </section>
 
-        <div class="section-block panel">
-          <div class="toolbar-row">
+        <!-- ================================================================
+             VIEW 3: KONSENSUS
+        ================================================================ -->
+        <section class="view" id="view-konsensus" data-view="konsensus">
+          <div class="section-header">
             <div>
-              <h2 class="section-title" style="font-size:1.2rem;">Direktori Akun Aktif</h2>
-              <p class="section-desc" style="font-size:0.84rem;">Klik baris untuk memilih alamat sebagai pengirim atau mengisi formulir dompet secara otomatis.</p>
+              <p class="section-kicker">Federasi Validator &amp; Rantai Blok</p>
+              <h1 class="section-title">Konsensus &amp; Penjelajah Blok</h1>
+              <p class="section-desc">
+                Kelola node validator federasi, tambang blok baru dari transaksi pending, dan audit integritas tautan hash SHA-256.
+              </p>
+            </div>
+            <div class="toolbar-group">
+              <button type="button" class="btn btn-secondary" id="sync-chain-btn">Sinkronisasi</button>
+              <button type="button" class="btn btn-secondary" id="validate-chain-btn">Validasi Rantai</button>
+              <button type="button" class="btn btn-primary" id="mine-block-btn">Tambang Blok Pending</button>
             </div>
           </div>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Identitas</th>
-                  <th>Alamat Stellar SCP (G...)</th>
-                  <th class="num">Saldo</th>
-                  <th>Tindakan</th>
-                </tr>
-              </thead>
-              <tbody id="wallet-accounts-body"></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
 
-      <!-- ================================================================
-           VIEW 3: KONSENSUS
-      ================================================================ -->
-      <section class="view" id="view-konsensus" data-view="konsensus">
-        <div class="section-header">
-          <div>
-            <p class="section-kicker">Federasi Validator & Rantai Blok</p>
-            <h1 class="section-title">Konsensus & Penjelajah Blok</h1>
-            <p class="section-desc">
-              Kelola node validator federasi, tambang blok baru dari transaksi pending, dan audit integritas tautan hash SHA-256 di seluruh rantai.
-            </p>
-          </div>
-          <div class="toolbar-group">
-            <button type="button" class="btn btn-secondary" id="validate-chain-btn">Validasi Rantai</button>
-            <button type="button" class="btn btn-primary" id="mine-block-btn">Tambang Blok Pending</button>
-          </div>
-        </div>
+          <div id="consensus-msg" class="inline-msg" hidden style="margin-bottom:20px;"></div>
 
-        <div id="consensus-msg" class="inline-msg" hidden style="margin-bottom:20px;"></div>
+          <div class="wallet-actions-grid" style="margin-top:0;">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Node Validator Terdaftar</h2>
+              <div class="table-wrap" style="margin-top:12px;">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>ID</th>
+                      <th>Nama Node</th>
+                      <th>Region</th>
+                      <th>Tindakan</th>
+                    </tr>
+                  </thead>
+                  <tbody id="nodes-table-body"></tbody>
+                </table>
+              </div>
+            </div>
 
-        <div class="wallet-actions-grid" style="margin-top:0;">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Daftarkan Node Validator</h2>
+              <form id="register-node-form" class="form-grid" style="margin-top:14px;">
+                <div class="field">
+                  <label for="node-name">Nama Validator</label>
+                  <input type="text" id="node-name" placeholder="contoh: Vega Orbital Validator" required>
+                </div>
+                <div class="field">
+                  <label for="node-url">URL Endpoint</label>
+                  <input type="text" id="node-url" placeholder="https://vega.pinexus.local" required>
+                </div>
+                <div class="field">
+                  <label for="node-region">Region</label>
+                  <select id="node-region">
+                    <option value="ap-southeast-1">ap-southeast-1 (Singapura / Jakarta)</option>
+                    <option value="ap-northeast-1">ap-northeast-1 (Tokyo)</option>
+                    <option value="eu-central-1">eu-central-1 (Frankfurt)</option>
+                    <option value="us-east-1">us-east-1 (Virginia)</option>
+                    <option value="orbital-leo-1">orbital-leo-1 (Relai Satelit)</option>
+                  </select>
+                </div>
+                <button type="submit" class="btn btn-primary">Tambahkan Node</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="section-block panel">
+            <h2 class="section-title" style="font-size:1.2rem; margin-bottom:12px;">Penjelajah Blok</h2>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Blok</th>
+                    <th>Hash SHA-256</th>
+                    <th>Previous Hash</th>
+                    <th class="num">Nonce</th>
+                    <th class="num">Tx</th>
+                    <th>Waktu</th>
+                  </tr>
+                </thead>
+                <tbody id="blocks-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW 4: BUKU BESAR
+        ================================================================ -->
+        <section class="view" id="view-buku-besar" data-view="buku-besar">
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">Audit Keuangan Real-Time</p>
+              <h1 class="section-title">Buku Besar Transaksi</h1>
+              <p class="section-desc">
+                Cari, filter, periksa bukti hash SHA-256 setiap transaksi, atau ekspor catatan buku besar ke CSV dan JSON.
+              </p>
+            </div>
+            <div class="toolbar-group">
+              <a href="/api/export/transactions.csv" class="btn btn-secondary btn-sm" download="pinexus-ledger.csv">Unduh CSV</a>
+              <button type="button" class="btn btn-ghost btn-sm" id="export-json-btn">Unduh JSON</button>
+            </div>
+          </div>
+
           <div class="panel">
-            <h2 class="section-title" style="font-size:1.15rem;">Node Validator Terdaftar</h2>
-            <div class="table-wrap" style="margin-top:12px;">
+            <div class="toolbar-row">
+              <div class="segmented" role="group" aria-label="Filter status transaksi">
+                <button type="button" class="seg-btn active" data-tx-filter="all">Semua</button>
+                <button type="button" class="seg-btn" data-tx-filter="pending">Menunggu</button>
+                <button type="button" class="seg-btn" data-tx-filter="confirmed">Terkonfirmasi</button>
+              </div>
+              <div style="min-width:240px; flex:1; max-width:360px;">
+                <input type="search" id="tx-search" placeholder="Cari alamat G..., memo, atau ID...">
+              </div>
+            </div>
+
+            <div class="table-wrap">
               <table class="data-table">
                 <thead>
                   <tr>
                     <th>ID</th>
-                    <th>Nama Node</th>
-                    <th>Region</th>
-                    <th>Tindakan</th>
+                    <th>Pengirim</th>
+                    <th>Penerima</th>
+                    <th class="num">Nominal</th>
+                    <th>Status</th>
+                    <th>Waktu</th>
                   </tr>
                 </thead>
-                <tbody id="nodes-table-body"></tbody>
+                <tbody id="transactions-table-body"></tbody>
               </table>
             </div>
           </div>
 
+          <div class="section-block panel">
+            <h2 class="section-title" style="font-size:1.2rem;">Distribusi Volume Pengirim Teratas</h2>
+            <p class="section-desc" style="font-size:0.85rem; margin-bottom:16px;">
+              Dihitung langsung dari akumulasi transfer keluar pada buku besar saat ini.
+            </p>
+            <div id="top-spenders-chart"></div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW 5: PINJAMAN & ESCROW (LoanProcessing.sol & Escrow.sol)
+        ================================================================ -->
+        <section class="view" id="view-pinjaman" data-view="pinjaman">
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">Porting LoanProcessing &amp; Escrow</p>
+              <h1 class="section-title">Pinjaman &amp; Kontrak Escrow</h1>
+              <p class="section-desc">
+                Ajukan, setujui, dan lunasi pinjaman dengan perhitungan bunga berbasis bps, atau kunci dana dalam kontrak escrow hingga diselesaikan.
+              </p>
+            </div>
+          </div>
+
+          <div class="wallet-actions-grid" style="margin-top:0;">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Ajukan Pinjaman Baru</h2>
+              <form id="loan-form" class="form-grid" style="margin-top:14px;">
+                <div class="field">
+                  <label for="loan-borrower">Alamat Peminjam (G...)</label>
+                  <input type="text" id="loan-borrower" class="mono" placeholder="G..." required>
+                </div>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="loan-principal">Pokok (PI)</label>
+                    <input type="number" id="loan-principal" min="1" step="0.01" value="250" required>
+                  </div>
+                  <div class="field">
+                    <label for="loan-rate">Bunga (bps / tahun)</label>
+                    <input type="number" id="loan-rate" min="0" max="5000" value="450" required>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="loan-days">Durasi (hari)</label>
+                  <input type="number" id="loan-days" min="1" max="3650" value="90" required>
+                </div>
+                <button type="submit" class="btn btn-primary">Ajukan Pinjaman</button>
+              </form>
+              <div id="loan-msg" class="inline-msg" hidden></div>
+            </div>
+
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Buat Kontrak Escrow</h2>
+              <form id="escrow-form" class="form-grid" style="margin-top:14px;">
+                <div class="field">
+                  <label for="escrow-sender">Alamat Pengirim (G...)</label>
+                  <input type="text" id="escrow-sender" class="mono" placeholder="G..." required>
+                </div>
+                <div class="field">
+                  <label for="escrow-recipient">Alamat Penerima (G...)</label>
+                  <input type="text" id="escrow-recipient" class="mono" placeholder="G..." required>
+                </div>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="escrow-amount">Nominal (PI)</label>
+                    <input type="number" id="escrow-amount" min="0.01" step="0.01" value="100" required>
+                  </div>
+                  <div class="field">
+                    <label for="escrow-memo">Keterangan</label>
+                    <input type="text" id="escrow-memo" maxlength="64" placeholder="Serah terima layanan">
+                  </div>
+                </div>
+                <button type="submit" class="btn btn-primary">Kunci Dana Escrow</button>
+              </form>
+              <div id="escrow-msg" class="inline-msg" hidden></div>
+            </div>
+          </div>
+
+          <div class="section-block panel">
+            <h2 class="section-title" style="font-size:1.15rem; margin-bottom:12px;">Daftar Pinjaman</h2>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Peminjam</th>
+                    <th class="num">Pokok</th>
+                    <th class="num">Total Pelunasan</th>
+                    <th>Status</th>
+                    <th>Tindakan</th>
+                  </tr>
+                </thead>
+                <tbody id="loans-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="section-block panel">
+            <h2 class="section-title" style="font-size:1.15rem; margin-bottom:12px;">Daftar Kontrak Escrow</h2>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Pengirim</th>
+                    <th>Penerima</th>
+                    <th class="num">Nominal</th>
+                    <th>Status</th>
+                    <th>Tindakan</th>
+                  </tr>
+                </thead>
+                <tbody id="escrows-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW 6: DETEKSI RISIKO (fraud_detector.py & api/transactions.js)
+        ================================================================ -->
+        <section class="view" id="view-risiko" data-view="risiko">
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">Porting Fraud Detector &amp; Risk Assessment</p>
+              <h1 class="section-title">Deteksi Risiko &amp; Anomali</h1>
+              <p class="section-desc">
+                Pemindaian algoritmik atas nominal transaksi, rasio pengurasan saldo, frekuensi pengiriman, dan kata kunci memo sensitif.
+              </p>
+            </div>
+            <button type="button" class="btn btn-secondary" id="refresh-risk-btn">Pindai Ulang</button>
+          </div>
+
+          <div class="kpi-strip" style="margin-top:0; margin-bottom:24px; grid-template-columns:repeat(3, minmax(0, 1fr));">
+            <div class="kpi-cell">
+              <div class="kpi-label">Transaksi Dipindai</div>
+              <div class="kpi-value"><span id="risk-scanned">-</span><span class="kpi-unit">tx</span></div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Peringatan Terdeteksi</div>
+              <div class="kpi-value"><span id="risk-flagged">-</span><span class="kpi-unit">alert</span></div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Rata-rata Skor Risiko</div>
+              <div class="kpi-value"><span id="risk-avg">-</span><span class="kpi-unit">/ 100</span></div>
+            </div>
+          </div>
+
+          <div class="wallet-actions-grid" style="margin-top:0;">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Simulasi Evaluasi Risiko</h2>
+              <form id="risk-sim-form" class="form-grid" style="margin-top:14px;">
+                <div class="field">
+                  <label for="risk-sender">Alamat Pengirim (opsional)</label>
+                  <input type="text" id="risk-sender" class="mono" placeholder="G...">
+                </div>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="risk-amount">Nominal (PI)</label>
+                    <input type="number" id="risk-amount" min="1" step="0.01" value="1500" required>
+                  </div>
+                  <div class="field">
+                    <label for="risk-memo">Memo Transaksi</label>
+                    <input type="text" id="risk-memo" placeholder="contoh: transfer urgent">
+                  </div>
+                </div>
+                <button type="submit" class="btn btn-primary">Analisis Risiko</button>
+              </form>
+              <div id="risk-sim-result" class="inline-msg" hidden></div>
+              <ul id="risk-sim-factors" class="factor-list" hidden></ul>
+            </div>
+
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Daftar Peringatan Buku Besar</h2>
+              <div class="table-wrap" style="margin-top:12px;">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Tx</th>
+                      <th>Pengirim</th>
+                      <th class="num">Nominal</th>
+                      <th class="num">Skor</th>
+                      <th>Tingkat</th>
+                    </tr>
+                  </thead>
+                  <tbody id="risk-alerts-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW 7: TUJUAN KEUANGAN (ai-financial-advisor/)
+        ================================================================ -->
+        <section class="view" id="view-keuangan" data-view="keuangan">
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">Porting Financial Advisor &amp; Goals</p>
+              <h1 class="section-title">Tujuan &amp; Perencanaan Keuangan</h1>
+              <p class="section-desc">
+                Tetapkan target saldo terhubung langsung ke dompet Stellar Anda dan uraikan rencana finansial menggunakan ekstraksi intent deterministik.
+              </p>
+            </div>
+          </div>
+
+          <div class="wallet-actions-grid" style="margin-top:0;">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Tambah Target Tabungan</h2>
+              <form id="goal-form" class="form-grid" style="margin-top:14px;">
+                <div class="field">
+                  <label for="goal-title">Nama Tujuan</label>
+                  <input type="text" id="goal-title" placeholder="contoh: Dana Node Validator" required>
+                </div>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="goal-target">Target (PI)</label>
+                    <input type="number" id="goal-target" min="1" step="0.01" value="3000" required>
+                  </div>
+                  <div class="field">
+                    <label for="goal-months">Horizon (bulan)</label>
+                    <input type="number" id="goal-months" min="1" max="120" value="6" required>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="goal-account">Hubungkan ke Akun (G...)</label>
+                  <input type="text" id="goal-account" class="mono" placeholder="G...">
+                </div>
+                <button type="submit" class="btn btn-primary">Simpan Tujuan</button>
+              </form>
+              <div id="goal-msg" class="inline-msg" hidden></div>
+            </div>
+
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Penganalisis Rencana Berbasis Aturan</h2>
+              <p class="section-desc" style="font-size:0.84rem; margin-bottom:12px;">
+                Mengekstrak nominal, horizon waktu, dan intensi perencanaan secara deterministik tanpa ketergantungan API eksternal.
+              </p>
+              <form id="advisor-form" class="form-grid">
+                <div class="field">
+                  <label for="advisor-input">Kalimat Rencana</label>
+                  <textarea id="advisor-input" rows="3" required>Saya ingin menabung 2400 PI dalam 12 bulan untuk cadangan validator</textarea>
+                </div>
+                <button type="submit" class="btn btn-secondary">Analisis Rencana</button>
+              </form>
+              <div id="advisor-result" class="inline-msg" hidden></div>
+            </div>
+          </div>
+
+          <div class="section-block panel">
+            <h2 class="section-title" style="font-size:1.2rem; margin-bottom:8px;">Progres Tujuan Aktif</h2>
+            <div id="goals-list"></div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW 8: KEPATUHAN PSD2 & GDPR (Compliance-with-PSD2-and-GDPR/)
+        ================================================================ -->
+        <section class="view" id="view-kepatuhan" data-view="kepatuhan">
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">Porting GDPRCompliance &amp; PSD2Compliance</p>
+              <h1 class="section-title">Kepatuhan PSD2 &amp; GDPR</h1>
+              <p class="section-desc">
+                Kelola persetujuan privasi, permintaan akses data (DSAR), hak penghapusan data, serta penerbitan token Strong Customer Authentication (SCA).
+              </p>
+            </div>
+          </div>
+
+          <div class="wallet-actions-grid" style="margin-top:0;">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Manajemen Persetujuan GDPR</h2>
+              <form id="gdpr-consent-form" class="form-grid" style="margin-top:14px;">
+                <div class="field">
+                  <label for="gdpr-user-id">ID Pengguna</label>
+                  <input type="text" id="gdpr-user-id" value="quantum-member" required>
+                </div>
+                <div class="toolbar-group">
+                  <button type="button" class="btn btn-primary btn-sm" id="gdpr-grant-btn">Beri Persetujuan</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="gdpr-revoke-btn">Cabut</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="gdpr-access-btn">Akses Data</button>
+                  <button type="button" class="btn btn-danger btn-sm" id="gdpr-delete-btn">Hapus Data</button>
+                </div>
+              </form>
+              <div id="gdpr-msg" class="inline-msg" hidden></div>
+            </div>
+
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Otentikasi Kuat PSD2 (SCA)</h2>
+              <form id="psd2-token-form" class="form-grid" style="margin-top:14px;">
+                <div class="field">
+                  <label for="psd2-customer-id">ID Pelanggan</label>
+                  <input type="text" id="psd2-customer-id" value="cust-001" required>
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">Terbitkan Token SCA</button>
+              </form>
+              <div id="psd2-token-msg" class="inline-msg mono" hidden style="word-break:break-all; font-size:0.78rem;"></div>
+
+              <hr class="divider" style="margin:18px 0;">
+
+              <form id="psd2-pay-form" class="form-grid">
+                <div class="field">
+                  <label for="psd2-token-input">Token SCA Aktif</label>
+                  <input type="text" id="psd2-token-input" class="mono" placeholder="Otomatis terisi setelah diterbitkan" required>
+                </div>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="psd2-recipient">Penerima (G...)</label>
+                    <input type="text" id="psd2-recipient" class="mono" placeholder="G..." required>
+                  </div>
+                  <div class="field">
+                    <label for="psd2-amount">Nominal (PI)</label>
+                    <input type="number" id="psd2-amount" min="1" step="0.01" value="75" required>
+                  </div>
+                </div>
+                <button type="submit" class="btn btn-secondary btn-sm">Inisiasi Pembayaran PSD2</button>
+              </form>
+              <div id="psd2-pay-msg" class="inline-msg" hidden></div>
+            </div>
+          </div>
+
+          <div class="section-block panel">
+            <h2 class="section-title" style="font-size:1.2rem; margin-bottom:10px;">Catatan Audit Kepatuhan</h2>
+            <div class="audit-list" id="compliance-audit-list"></div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW 9: KRIPTOGRAFI
+        ================================================================ -->
+        <section class="view" id="view-kriptografi" data-view="kriptografi">
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">Laboratorium Verifikasi Matematis</p>
+              <h1 class="section-title">Kriptografi Stellar &amp; Ed25519</h1>
+              <p class="section-desc">
+                Bongkar struktur byte StrKey Stellar, uji integritas checksum CRC16-XModem, dan verifikasi tanda tangan digital Ed25519 secara langsung.
+              </p>
+            </div>
+          </div>
+
           <div class="panel">
-            <h2 class="section-title" style="font-size:1.15rem;">Daftarkan Node Validator</h2>
-            <form id="register-node-form" class="form-grid" style="margin-top:14px;">
-              <div class="field">
-                <label for="node-name">Nama Validator</label>
-                <input type="text" id="node-name" placeholder="contoh: Vega Orbital Validator" required>
-              </div>
-              <div class="field">
-                <label for="node-url">URL Endpoint</label>
-                <input type="text" id="node-url" placeholder="https://vega.pinexus.local" required>
-              </div>
-              <div class="field">
-                <label for="node-region">Region</label>
-                <select id="node-region">
-                  <option value="ap-southeast-1">ap-southeast-1 (Singapura / Jakarta)</option>
-                  <option value="ap-northeast-1">ap-northeast-1 (Tokyo)</option>
-                  <option value="eu-central-1">eu-central-1 (Frankfurt)</option>
-                  <option value="us-east-1">us-east-1 (Virginia)</option>
-                  <option value="orbital-leo-1">orbital-leo-1 (Relai Satelit)</option>
-                </select>
-              </div>
-              <button type="submit" class="btn btn-primary">Tambahkan Node</button>
-            </form>
-          </div>
-        </div>
-
-        <div class="section-block panel">
-          <h2 class="section-title" style="font-size:1.2rem; margin-bottom:12px;">Penjelajah Blok</h2>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Blok</th>
-                  <th>Hash SHA-256</th>
-                  <th>Previous Hash</th>
-                  <th class="num">Nonce</th>
-                  <th class="num">Tx</th>
-                  <th>Waktu</th>
-                </tr>
-              </thead>
-              <tbody id="blocks-table-body"></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      <!-- ================================================================
-           VIEW 4: BUKU BESAR
-      ================================================================ -->
-      <section class="view" id="view-buku-besar" data-view="buku-besar">
-        <div class="section-header">
-          <div>
-            <p class="section-kicker">Audit Keuangan Real-Time</p>
-            <h1 class="section-title">Buku Besar Transaksi</h1>
-            <p class="section-desc">
-              Cari, filter, periksa hash bukti SHA-256 setiap transaksi, atau ekspor catatan buku besar ke format CSV dan JSON.
+            <h2 class="section-title" style="font-size:1.2rem;">Inspektor Byte StrKey Stellar (G...)</h2>
+            <p class="section-desc" style="font-size:0.86rem; margin-bottom:14px;">
+              Tempel alamat publik Stellar atau ubah satu karakter untuk membuktikan perlindungan deteksi kesalahan CRC16-XModem.
             </p>
-          </div>
-          <div class="toolbar-group">
-            <a href="/api/export/transactions.csv" class="btn btn-secondary btn-sm" download="pinexus-ledger.csv">Unduh CSV</a>
-            <button type="button" class="btn btn-ghost btn-sm" id="export-json-btn">Unduh JSON</button>
-          </div>
-        </div>
-
-        <div class="panel">
-          <div class="toolbar-row">
-            <div class="segmented" role="group" aria-label="Filter status transaksi">
-              <button type="button" class="seg-btn active" data-tx-filter="all">Semua</button>
-              <button type="button" class="seg-btn" data-tx-filter="pending">Menunggu</button>
-              <button type="button" class="seg-btn" data-tx-filter="confirmed">Terkonfirmasi</button>
-            </div>
-            <div style="min-width:240px; flex:1; max-width:360px;">
-              <input type="search" id="tx-search" placeholder="Cari alamat G..., memo, atau ID...">
-            </div>
-          </div>
-
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>ID</th>
-                  <th>Pengirim</th>
-                  <th>Penerima</th>
-                  <th class="num">Nominal</th>
-                  <th>Status</th>
-                  <th>Waktu</th>
-                </tr>
-              </thead>
-              <tbody id="transactions-table-body"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="section-block panel">
-          <h2 class="section-title" style="font-size:1.2rem;">Distribusi Volume Pengirim Teratas</h2>
-          <p class="section-desc" style="font-size:0.85rem; margin-bottom:16px;">
-            Dihitung langsung dari akumulasi transfer keluar pada buku besar saat ini.
-          </p>
-          <div id="top-spenders-chart"></div>
-        </div>
-      </section>
-
-      <!-- ================================================================
-           VIEW 5: KRIPTOGRAFI
-      ================================================================ -->
-      <section class="view" id="view-kriptografi" data-view="kriptografi">
-        <div class="section-header">
-          <div>
-            <p class="section-kicker">Laboratorium Verifikasi Matematis</p>
-            <h1 class="section-title">Kriptografi Stellar & Ed25519</h1>
-            <p class="section-desc">
-              Bongkar struktur byte StrKey Stellar, uji integritas checksum CRC16-XModem, dan verifikasi tanda tangan digital Ed25519 secara langsung.
-            </p>
-          </div>
-        </div>
-
-        <div class="panel">
-          <h2 class="section-title" style="font-size:1.2rem;">Inspektor Byte StrKey Stellar (G...)</h2>
-          <p class="section-desc" style="font-size:0.86rem; margin-bottom:14px;">
-            Tempel alamat publik Stellar atau ubah satu karakter untuk membuktikan perlindungan deteksi kesalahan CRC16-XModem.
-          </p>
-          <form id="inspect-addr-form" class="form-grid" style="max-width:720px;">
-            <div class="field">
-              <label for="inspect-addr-input">Alamat Publik Stellar</label>
-              <input type="text" id="inspect-addr-input" class="mono" placeholder="G..." required>
-            </div>
-            <div class="toolbar-group">
-              <button type="submit" class="btn btn-primary">Periksa StrKey</button>
-              <button type="button" class="btn btn-secondary" id="tamper-addr-btn">Ubah 1 Karakter</button>
-              <button type="button" class="btn btn-ghost" id="sample-addr-btn">Gunakan Alamat Demo</button>
-            </div>
-          </form>
-          <div id="inspect-result-msg" class="inline-msg" hidden></div>
-          <div class="byte-grid" id="inspect-byte-grid" hidden>
-            <div>
-              <div class="byte-item-label">Version Byte (0x30 = Publik G)</div>
-              <div class="byte-item-val" id="byte-version">-</div>
-            </div>
-            <div>
-              <div class="byte-item-label">Panjang Karakter</div>
-              <div class="byte-item-val" id="byte-length">-</div>
-            </div>
-            <div>
-              <div class="byte-item-label">CRC16-XModem Aktual</div>
-              <div class="byte-item-val" id="byte-crc-actual">-</div>
-            </div>
-            <div>
-              <div class="byte-item-label">CRC16-XModem Seharusnya</div>
-              <div class="byte-item-val" id="byte-crc-expected">-</div>
-            </div>
-            <div style="grid-column: 1 / -1;">
-              <div class="byte-item-label">Raw Ed25519 Public Key (32 byte Hex)</div>
-              <div class="byte-item-val" id="byte-pubkey">-</div>
-            </div>
-          </div>
-        </div>
-
-        <div class="section-block wallet-actions-grid" style="margin-top:24px;">
-          <div class="panel">
-            <h2 class="section-title" style="font-size:1.2rem;">Studio Tanda Tangan Ed25519</h2>
-            <p class="section-desc" style="font-size:0.85rem; margin-bottom:14px;">
-              Server membuat pasangan kunci Ed25519 sementara, menandatangani pesan Anda, lalu memverifikasi tanda tangan tanpa membocorkan private key.
-            </p>
-            <form id="sign-form" class="form-grid">
+            <form id="inspect-addr-form" class="form-grid" style="max-width:720px;">
               <div class="field">
-                <label for="sign-message">Pesan untuk Ditandatangani</label>
-                <textarea id="sign-message" rows="2" required>Otorisasi transfer 50 PI melalui Pi Nexus SCP</textarea>
+                <label for="inspect-addr-input">Alamat Publik Stellar</label>
+                <input type="text" id="inspect-addr-input" class="mono" placeholder="G..." required>
               </div>
               <div class="toolbar-group">
-                <button type="submit" class="btn btn-primary">Tandatangani Pesan</button>
-                <button type="button" class="btn btn-secondary" id="verify-sig-btn" disabled>Verifikasi Tanda Tangan</button>
-              </div>
-              <div class="field">
-                <label for="sig-address-out">Alamat Stellar Penandatangan</label>
-                <input type="text" id="sig-address-out" class="mono" readonly placeholder="-">
-              </div>
-              <div class="field">
-                <label for="sig-hex-out">Tanda Tangan Ed25519 (Hex)</label>
-                <textarea id="sig-hex-out" class="mono" rows="3" placeholder="Klik Tandatangani Pesan untuk menghasilkan signature..."></textarea>
+                <button type="submit" class="btn btn-primary">Periksa StrKey</button>
+                <button type="button" class="btn btn-secondary" id="tamper-addr-btn">Ubah 1 Karakter</button>
+                <button type="button" class="btn btn-ghost" id="sample-addr-btn">Gunakan Alamat Demo</button>
               </div>
             </form>
-            <div id="sign-verify-msg" class="inline-msg" hidden></div>
-          </div>
-
-          <div class="panel">
-            <h2 class="section-title" style="font-size:1.2rem;">Hash SHA-256 Langsung (Browser)</h2>
-            <p class="section-desc" style="font-size:0.85rem; margin-bottom:14px;">
-              Dihitung instan di peramban Anda melalui Web Crypto API tanpa mengirim data ke server.
-            </p>
-            <div class="form-grid">
-              <div class="field">
-                <label for="sha-input">Teks Masukan</label>
-                <textarea id="sha-input" rows="4" placeholder="Ketik pesan apa saja...">Pi Nexus Autonomous Banking Network</textarea>
+            <div id="inspect-result-msg" class="inline-msg" hidden></div>
+            <div class="byte-grid" id="inspect-byte-grid" hidden>
+              <div>
+                <div class="byte-item-label">Version Byte (0x30 = Publik G)</div>
+                <div class="byte-item-val" id="byte-version">-</div>
               </div>
-              <div class="field">
-                <label for="sha-output">Digest SHA-256 (256-bit Hex)</label>
-                <textarea id="sha-output" class="mono" rows="3" readonly></textarea>
+              <div>
+                <div class="byte-item-label">Panjang Karakter</div>
+                <div class="byte-item-val" id="byte-length">-</div>
               </div>
-              <button type="button" class="btn btn-ghost btn-sm" id="copy-sha-btn">Salin Digest</button>
+              <div>
+                <div class="byte-item-label">CRC16-XModem Aktual</div>
+                <div class="byte-item-val" id="byte-crc-actual">-</div>
+              </div>
+              <div>
+                <div class="byte-item-label">CRC16-XModem Seharusnya</div>
+                <div class="byte-item-val" id="byte-crc-expected">-</div>
+              </div>
+              <div style="grid-column: 1 / -1;">
+                <div class="byte-item-label">Raw Ed25519 Public Key (32 byte Hex)</div>
+                <div class="byte-item-val" id="byte-pubkey">-</div>
+              </div>
             </div>
           </div>
-        </div>
-      </section>
-    </main>
 
-    <footer class="footer">
-      <span>&copy; 2026 Pi Nexus Autonomous Banking Network</span>
-      <div class="footer-links">
-        <button type="button" id="footer-cmd-btn">Palet Perintah (Ctrl+K)</button>
-        <button type="button" data-nav="konsensus">Konsensus SCP</button>
-        <button type="button" data-nav="kriptografi">Kriptografi</button>
-      </div>
-    </footer>
+          <div class="section-block wallet-actions-grid" style="margin-top:24px;">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.2rem;">Studio Tanda Tangan Ed25519</h2>
+              <p class="section-desc" style="font-size:0.85rem; margin-bottom:14px;">
+                Server membuat pasangan kunci Ed25519 sementara, menandatangani pesan Anda, lalu memverifikasi tanda tangan tanpa membocorkan private key.
+              </p>
+              <form id="sign-form" class="form-grid">
+                <div class="field">
+                  <label for="sign-message">Pesan untuk Ditandatangani</label>
+                  <textarea id="sign-message" rows="2" required>Otorisasi transfer 50 PI melalui Pi Nexus SCP</textarea>
+                </div>
+                <div class="toolbar-group">
+                  <button type="submit" class="btn btn-primary">Tandatangani Pesan</button>
+                  <button type="button" class="btn btn-secondary" id="verify-sig-btn" disabled>Verifikasi Tanda Tangan</button>
+                </div>
+                <div class="field">
+                  <label for="sig-address-out">Alamat Stellar Penandatangan</label>
+                  <input type="text" id="sig-address-out" class="mono" readonly placeholder="-">
+                </div>
+                <div class="field">
+                  <label for="sig-hex-out">Tanda Tangan Ed25519 (Hex)</label>
+                  <textarea id="sig-hex-out" class="mono" rows="3" placeholder="Klik Tandatangani Pesan untuk menghasilkan signature..."></textarea>
+                </div>
+              </form>
+              <div id="sign-verify-msg" class="inline-msg" hidden></div>
+            </div>
+
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.2rem;">Hash SHA-256 Langsung (Browser)</h2>
+              <p class="section-desc" style="font-size:0.85rem; margin-bottom:14px;">
+                Dihitung instan di peramban Anda melalui Web Crypto API tanpa mengirim data ke server.
+              </p>
+              <div class="form-grid">
+                <div class="field">
+                  <label for="sha-input">Teks Masukan</label>
+                  <textarea id="sha-input" rows="4" placeholder="Ketik pesan apa saja...">Pi Nexus Autonomous Banking Network</textarea>
+                </div>
+                <div class="field">
+                  <label for="sha-output">Digest SHA-256 (256-bit Hex)</label>
+                  <textarea id="sha-output" class="mono" rows="3" readonly></textarea>
+                </div>
+                <button type="button" class="btn btn-ghost btn-sm" id="copy-sha-btn">Salin Digest</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW 10: SKALABILITAS AEGISPI (blockchain_integration/pi_network/AegisPi/)
+        ================================================================ -->
+        <section class="view" id="view-aegispi" data-view="aegispi">
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">Porting AegisPi Scalability Framework</p>
+              <h1 class="section-title">Skalabilitas &amp; Cache AegisPi</h1>
+              <p class="section-desc">
+                Pantau memori proses Node.js aktual, kelola jumlah replika cluster, dan atur penyimpanan cache dalam memori secara langsung.
+              </p>
+            </div>
+            <div class="toolbar-group">
+              <button type="button" class="btn btn-secondary" id="scale-down-btn">Turunkan Skala</button>
+              <button type="button" class="btn btn-primary" id="scale-up-btn">Tingkatkan Skala</button>
+            </div>
+          </div>
+
+          <div class="kpi-strip" style="margin-top:0; margin-bottom:24px;">
+            <div class="kpi-cell">
+              <div class="kpi-label">Replika Cluster</div>
+              <div class="kpi-value"><span id="aegis-replicas">-</span><span class="kpi-unit">unit</span></div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Memori RSS</div>
+              <div class="kpi-value"><span id="aegis-rss">-</span><span class="kpi-unit">MB</span></div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Heap Digunakan</div>
+              <div class="kpi-value"><span id="aegis-heap">-</span><span class="kpi-unit">MB</span></div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Entri Cache</div>
+              <div class="kpi-value"><span id="aegis-cache-count">-</span><span class="kpi-unit">kunci</span></div>
+            </div>
+          </div>
+
+          <div class="wallet-actions-grid" style="margin-top:0;">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Simpan Entri Cache</h2>
+              <form id="cache-form" class="form-grid" style="margin-top:14px;">
+                <div class="field">
+                  <label for="cache-key">Kunci Cache</label>
+                  <input type="text" id="cache-key" class="mono" placeholder="contoh: scp:epoch_state" required>
+                </div>
+                <div class="field">
+                  <label for="cache-val">Nilai (Teks atau JSON)</label>
+                  <textarea id="cache-val" class="mono" rows="2" required>{"epoch":42,"mode":"federated"}</textarea>
+                </div>
+                <div class="toolbar-group">
+                  <button type="submit" class="btn btn-primary btn-sm">Simpan ke Cache</button>
+                  <button type="button" class="btn btn-danger btn-sm" id="clear-cache-btn">Kosongkan Semua</button>
+                </div>
+              </form>
+              <div id="cache-msg" class="inline-msg" hidden></div>
+            </div>
+
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Isi Cache Saat Ini</h2>
+              <div class="table-wrap" style="margin-top:12px;">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Kunci</th>
+                      <th>Nilai</th>
+                      <th>Tindakan</th>
+                    </tr>
+                  </thead>
+                  <tbody id="cache-table-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <span>&copy; 2026 Pi Nexus Autonomous Banking Network</span>
+        <div class="footer-links">
+          <button type="button" id="footer-cmd-btn">Palet Perintah (Ctrl+K)</button>
+          <button type="button" data-nav="konsensus">Konsensus SCP</button>
+          <button type="button" data-nav="kriptografi">Kriptografi</button>
+        </div>
+      </footer>
+    </div>
   </div>
 
   <!-- Detail Modal (Transaction Proof / Block Inspector) -->
