@@ -39,6 +39,10 @@ const state = {
   scpBeams: [],
   meshZoom: 1,
   lastSignBundle: null,
+  predictive: null,
+  automationRules: [],
+  lastZkpBundle: null,
+  lastLamportBundle: null,
 };
 
 // ---------------------------------------------------------------------------
@@ -235,6 +239,9 @@ const VIEW_TITLES = {
   jembatan: 'Swap & Bridge',
   identitas: 'DID & Akses',
   kriptografi: 'Kriptografi',
+  analitik: 'Analitik Prediktif',
+  otomasi: 'Otomasi Otonom',
+  kuantum: 'Lab Kuantum & ZKP',
   aegispi: 'AegisPi',
 };
 
@@ -292,6 +299,11 @@ function switchView(viewName, updateHash = true) {
   if (target === 'observatorium') {
     resizeMeshCanvas();
     renderBlockChart();
+  } else if (target === 'analitik') {
+    renderPredictiveView();
+  } else if (target === 'kuantum') {
+    const hexEl = document.getElementById('entropy-hex');
+    if (hexEl && hexEl.textContent === '-') fetchEntropy();
   }
 }
 
@@ -409,6 +421,39 @@ async function refreshIdentitiesAndRbac() {
   }
 }
 
+async function refreshPredictive() {
+  try {
+    state.predictive = await apiFetch('/api/analytics/predictive');
+    renderPredictiveView();
+  } catch (err) {
+    toast(err.message || 'Gagal memuat analitik prediktif.', 'err');
+  }
+}
+
+async function refreshAutomation() {
+  try {
+    state.automationRules = await apiFetch('/api/automation/rules');
+    renderAutomationTable();
+  } catch (err) {
+    toast(err.message || 'Gagal memuat aturan otomasi.', 'err');
+  }
+}
+
+async function fetchEntropy() {
+  try {
+    const res = await apiFetch('/api/quantum/entropy');
+    const setText = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = val;
+    };
+    setText('entropy-hex', res.hex);
+    setText('entropy-shannon', `${res.shannon_entropy_per_byte} / ${res.theoretical_max_for_32_bytes} bit/byte`);
+    setText('entropy-b64', res.base64);
+  } catch (err) {
+    toast(err.message || 'Gagal membangkitkan entropi CSPRNG.', 'err');
+  }
+}
+
 async function refreshAllData() {
   try {
     const [analytics, accounts, transactions, blocks, nodes, currencies] = await Promise.all([
@@ -451,6 +496,8 @@ async function refreshAllData() {
       refreshGovernance(),
       refreshBridgeAndSwap(),
       refreshIdentitiesAndRbac(),
+      refreshPredictive(),
+      refreshAutomation(),
       refreshAegis(),
     ]);
   } catch (err) {
@@ -518,6 +565,9 @@ function setActiveWallet(address, label) {
   setIfEmpty('swap-address', address);
   setIfEmpty('bridge-sender', address);
   setIfEmpty('rbac-address', address);
+  setIfEmpty('auto-source', address);
+  const alt = state.accounts.find((a) => a.address !== address);
+  if (alt) setIfEmpty('auto-target', alt.address);
   renderActiveAssetBalances();
 }
 
@@ -1581,6 +1631,279 @@ function renderRbacMatrix() {
   }
 }
 
+function renderPredictiveView() {
+  const p = state.predictive;
+  if (!p) return;
+
+  const setText = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(val);
+  };
+  setText('pred-trend', p.trend);
+  setText('pred-slope', `${p.slope >= 0 ? '+' : ''}${p.slope}/tx`);
+  setText('pred-r2', p.r_squared.toFixed(4));
+  setText('pred-mean', formatNum(p.mean_amount, 2));
+  setText('pred-samples', p.sample_size);
+  setText('pred-std', formatNum(p.volatility_std, 2));
+  setText('pred-gini', p.gini_coefficient.toFixed(4));
+  setText('pred-hhi', `HHI ${formatNum(p.hhi_index, 1)}`);
+
+  // Forecast table
+  const tbody = document.getElementById('forecast-table-body');
+  if (tbody) {
+    tbody.replaceChildren();
+    for (const row of p.forecast || []) {
+      const tr = document.createElement('tr');
+      appendCell(tr, row.period, 'mono');
+      appendCell(tr, `${formatNum(row.predicted_amount, 2)} PI`, 'num mono');
+      tbody.appendChild(tr);
+    }
+  }
+
+  // SVG chart: actual bars + OLS regression line + dashed amber forecast T+1..T+5
+  const svg = document.getElementById('predictive-chart-svg');
+  if (!svg) return;
+  const ns = 'http://www.w3.org/2000/svg';
+  svg.replaceChildren();
+
+  const series = p.series || [];
+  const forecast = p.forecast || [];
+  const totalCols = series.length + forecast.length;
+  if (totalCols === 0) return;
+
+  const width = 680;
+  const height = 240;
+  const pad = { top: 20, right: 20, bottom: 34, left: 48 };
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+
+  const allVals = [
+    ...series.map((s) => Math.max(s.actual, s.trend_value)),
+    ...forecast.map((f) => f.predicted_amount),
+  ];
+  const maxVal = Math.max(10, ...allVals) * 1.12;
+  const innerW = width - pad.left - pad.right;
+  const innerH = height - pad.top - pad.bottom;
+  const slotW = innerW / totalCols;
+  const yPos = (v) => pad.top + innerH - (Math.max(0, v) / maxVal) * innerH;
+
+  // Grid lines & Y ticks
+  for (let i = 0; i <= 2; i++) {
+    const gy = pad.top + (innerH * i) / 2;
+    const grid = document.createElementNS(ns, 'line');
+    grid.setAttribute('x1', String(pad.left));
+    grid.setAttribute('x2', String(width - pad.right));
+    grid.setAttribute('y1', String(gy));
+    grid.setAttribute('y2', String(gy));
+    grid.setAttribute('stroke', 'rgba(148,163,184,0.16)');
+    grid.setAttribute('stroke-width', '1');
+    svg.appendChild(grid);
+
+    const lbl = document.createElementNS(ns, 'text');
+    lbl.setAttribute('x', String(pad.left - 8));
+    lbl.setAttribute('y', String(gy + 4));
+    lbl.setAttribute('text-anchor', 'end');
+    lbl.setAttribute('fill', '#94A3B8');
+    lbl.setAttribute('font-size', '10');
+    lbl.setAttribute('font-family', 'JetBrains Mono, monospace');
+    lbl.textContent = formatNum(maxVal - (maxVal * i) / 2, 0);
+    svg.appendChild(lbl);
+  }
+
+  // Forecast divider
+  if (series.length > 0 && forecast.length > 0) {
+    const splitX = pad.left + series.length * slotW;
+    const divLine = document.createElementNS(ns, 'line');
+    divLine.setAttribute('x1', String(splitX));
+    divLine.setAttribute('x2', String(splitX));
+    divLine.setAttribute('y1', String(pad.top));
+    divLine.setAttribute('y2', String(pad.top + innerH));
+    divLine.setAttribute('stroke', 'rgba(245,158,11,0.35)');
+    divLine.setAttribute('stroke-dasharray', '4 4');
+    svg.appendChild(divLine);
+  }
+
+  // Actual bars
+  const barW = Math.max(8, Math.min(26, slotW * 0.58));
+  const trendPts = [];
+  series.forEach((pt, idx) => {
+    const cx = pad.left + idx * slotW + slotW / 2;
+    const barTop = yPos(pt.actual);
+    const barH = Math.max(2, pad.top + innerH - barTop);
+
+    const rect = document.createElementNS(ns, 'rect');
+    rect.setAttribute('x', String(cx - barW / 2));
+    rect.setAttribute('y', String(barTop));
+    rect.setAttribute('width', String(barW));
+    rect.setAttribute('height', String(barH));
+    rect.setAttribute('rx', '3');
+    rect.setAttribute('fill', 'rgba(56,189,248,0.42)');
+    rect.setAttribute('stroke', 'rgba(56,189,248,0.85)');
+    rect.setAttribute('stroke-width', '1');
+    svg.appendChild(rect);
+
+    trendPts.push({ x: cx, y: yPos(pt.trend_value) });
+
+    if (series.length <= 10 || idx % 2 === 0 || idx === series.length - 1) {
+      const tx = document.createElementNS(ns, 'text');
+      tx.setAttribute('x', String(cx));
+      tx.setAttribute('y', String(height - 12));
+      tx.setAttribute('text-anchor', 'middle');
+      tx.setAttribute('fill', '#94A3B8');
+      tx.setAttribute('font-size', '10');
+      tx.setAttribute('font-family', 'JetBrains Mono, monospace');
+      tx.textContent = pt.label;
+      svg.appendChild(tx);
+    }
+  });
+
+  // OLS trend line
+  if (trendPts.length > 0) {
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', trendPts.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`).join(' '));
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', '#22D3EE');
+    path.setAttribute('stroke-width', '2.2');
+    svg.appendChild(path);
+  }
+
+  // Forecast dashed amber line + nodes
+  const forecastPts = [];
+  if (trendPts.length > 0) {
+    forecastPts.push(trendPts[trendPts.length - 1]);
+  }
+  forecast.forEach((f, idx) => {
+    const cx = pad.left + (series.length + idx) * slotW + slotW / 2;
+    const fy = yPos(f.predicted_amount);
+    forecastPts.push({ x: cx, y: fy });
+
+    const lbl = document.createElementNS(ns, 'text');
+    lbl.setAttribute('x', String(cx));
+    lbl.setAttribute('y', String(height - 12));
+    lbl.setAttribute('text-anchor', 'middle');
+    lbl.setAttribute('fill', '#FBBF24');
+    lbl.setAttribute('font-size', '10');
+    lbl.setAttribute('font-family', 'JetBrains Mono, monospace');
+    lbl.textContent = f.period;
+    svg.appendChild(lbl);
+  });
+
+  if (forecastPts.length > 1) {
+    const fPath = document.createElementNS(ns, 'path');
+    fPath.setAttribute('d', forecastPts.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`).join(' '));
+    fPath.setAttribute('fill', 'none');
+    fPath.setAttribute('stroke', '#F59E0B');
+    fPath.setAttribute('stroke-width', '2.2');
+    fPath.setAttribute('stroke-dasharray', '6 4');
+    svg.appendChild(fPath);
+  }
+
+  forecast.forEach((f, idx) => {
+    const cx = pad.left + (series.length + idx) * slotW + slotW / 2;
+    const fy = yPos(f.predicted_amount);
+    const dot = document.createElementNS(ns, 'circle');
+    dot.setAttribute('cx', String(cx));
+    dot.setAttribute('cy', String(fy));
+    dot.setAttribute('r', '4');
+    dot.setAttribute('fill', '#07090E');
+    dot.setAttribute('stroke', '#F59E0B');
+    dot.setAttribute('stroke-width', '2');
+    svg.appendChild(dot);
+  });
+}
+
+function renderAutomationTable() {
+  const body = document.getElementById('automation-table-body');
+  if (!body) return;
+  body.replaceChildren();
+
+  if (state.automationRules.length === 0) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 6;
+    td.className = 'empty-state';
+    td.textContent = 'Belum ada aturan otomasi terdaftar.';
+    tr.appendChild(td);
+    body.appendChild(tr);
+    return;
+  }
+
+  for (const rule of state.automationRules) {
+    const tr = document.createElement('tr');
+
+    const nameTd = document.createElement('td');
+    const titleDiv = document.createElement('div');
+    titleDiv.style.fontWeight = '600';
+    titleDiv.style.color = '#F1F5F9';
+    titleDiv.textContent = rule.name;
+    const metaDiv = document.createElement('div');
+    metaDiv.className = 'mono text-muted';
+    metaDiv.style.fontSize = '0.72rem';
+    metaDiv.textContent = `${rule.interval_label || '-'} · ${shortAddr(rule.source_address, 5)} → ${shortAddr(rule.target_address, 5)}`;
+    nameTd.appendChild(titleDiv);
+    nameTd.appendChild(metaDiv);
+    tr.appendChild(nameTd);
+
+    appendCell(tr, rule.type === 'auto_sweep' ? 'Auto-Sweep' : 'Berkala', 'mono');
+    appendCell(tr, `${formatNum(rule.amount, 2)} PI`, 'num mono');
+    appendCell(tr, `${rule.executions}x`, 'num mono');
+    appendCell(tr, rule.active ? 'Aktif' : 'Dijeda', rule.active ? 'status-confirmed' : 'status-pending');
+
+    const actionTd = document.createElement('td');
+    const wrap = document.createElement('div');
+    wrap.className = 'toolbar-group';
+
+    const runBtn = document.createElement('button');
+    runBtn.type = 'button';
+    runBtn.className = 'btn btn-primary btn-sm';
+    runBtn.textContent = 'Jalankan';
+    runBtn.disabled = !rule.active;
+    runBtn.addEventListener('click', async () => {
+      try {
+        const res = await apiFetch(`/api/automation/rules/${rule.id}/run`, { method: 'POST' });
+        toast(res.message);
+        await refreshAllData();
+      } catch (err) {
+        toast(err.message, 'err');
+      }
+    });
+
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'btn btn-secondary btn-sm';
+    toggleBtn.textContent = rule.active ? 'Jeda' : 'Aktifkan';
+    toggleBtn.addEventListener('click', async () => {
+      try {
+        const res = await apiFetch(`/api/automation/rules/${rule.id}/toggle`, { method: 'POST' });
+        toast(res.message);
+        await refreshAutomation();
+      } catch (err) {
+        toast(err.message, 'err');
+      }
+    });
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'btn btn-danger btn-sm';
+    delBtn.textContent = 'Hapus';
+    delBtn.addEventListener('click', async () => {
+      try {
+        const res = await apiFetch(`/api/automation/rules/${rule.id}`, { method: 'DELETE' });
+        toast(res.message);
+        await refreshAutomation();
+      } catch (err) {
+        toast(err.message, 'err');
+      }
+    });
+
+    wrap.appendChild(runBtn);
+    wrap.appendChild(toggleBtn);
+    wrap.appendChild(delBtn);
+    actionTd.appendChild(wrap);
+    tr.appendChild(actionTd);
+    body.appendChild(tr);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Interactive SVG Block Throughput Chart with Crosshair Tooltip
 // ---------------------------------------------------------------------------
@@ -1765,6 +2088,9 @@ const COMMANDS = [
   { label: 'Buka Swap Multi-Aset & Bridge', hint: 'Navigasi', run: () => switchView('jembatan') },
   { label: 'Buka Identitas DID & Akses RBAC', hint: 'Navigasi', run: () => switchView('identitas') },
   { label: 'Buka Laboratorium Kriptografi', hint: 'Navigasi', run: () => switchView('kriptografi') },
+  { label: 'Buka Analitik Prediktif (OLS & Gini)', hint: 'Navigasi', run: () => switchView('analitik') },
+  { label: 'Buka Otomasi Perbankan Otonom', hint: 'Navigasi', run: () => switchView('otomasi') },
+  { label: 'Buka Laboratorium Kuantum & ZKP', hint: 'Navigasi', run: () => switchView('kuantum') },
   { label: 'Buka Skalabilitas & Cache AegisPi', hint: 'Navigasi', run: () => switchView('aegispi') },
   {
     label: 'Buat Akun Stellar Baru (G...)',
@@ -2347,6 +2673,23 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   document.getElementById('sidebar-backdrop')?.addEventListener('click', closeMobileSidebar);
+
+  // Live sidebar menu filter
+  document.getElementById('sidebar-filter')?.addEventListener('input', (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    document.querySelectorAll('#sidebar-nav .sidebar-group').forEach((group) => {
+      let visibleCount = 0;
+      group.querySelectorAll('.sidebar-item[data-nav]').forEach((item) => {
+        const label = (item.querySelector('.sidebar-label')?.textContent || item.textContent || '').toLowerCase();
+        const navKey = (item.dataset.nav || '').toLowerCase();
+        const match = !q || label.includes(q) || navKey.includes(q);
+        item.hidden = !match;
+        item.style.display = match ? '' : 'none';
+        if (match) visibleCount += 1;
+      });
+      group.style.display = visibleCount > 0 ? '' : 'none';
+    });
+  });
 
   // Navigation buttons
   document.querySelectorAll('[data-nav]').forEach((el) => {
@@ -3160,6 +3503,195 @@ document.addEventListener('DOMContentLoaded', () => {
       showInline('rbac-msg', err.message, true);
     }
   });
+
+  // Predictive Analytics
+  document.getElementById('refresh-predictive-btn')?.addEventListener('click', async () => {
+    await refreshPredictive();
+    toast('Model regresi OLS dan indeks distribusi diperbarui.');
+  });
+
+  // Autonomous Banking Automation Engine
+  document.getElementById('automation-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const rule = await apiFetch('/api/automation/rules', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: document.getElementById('auto-name').value.trim(),
+          type: document.getElementById('auto-type').value,
+          amount: Number(document.getElementById('auto-amount').value),
+          source_address: document.getElementById('auto-source').value.trim(),
+          target_address: document.getElementById('auto-target').value.trim(),
+          threshold: Number(document.getElementById('auto-threshold').value) || 0,
+          interval_label: document.getElementById('auto-interval').value.trim(),
+        }),
+      });
+      showInline('auto-msg', `Aturan "${rule.name}" berhasil disimpan.`);
+      toast(`Aturan otomasi "${rule.name}" ditambahkan.`);
+      document.getElementById('auto-name').value = '';
+      await refreshAutomation();
+    } catch (err) {
+      showInline('auto-msg', err.message, true);
+    }
+  });
+
+  // Quantum & Zero-Knowledge Lab — Schnorr NIZK ZKP
+  document.getElementById('zkp-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const statement = document.getElementById('zkp-statement').value.trim();
+      const bundle = await apiFetch('/api/quantum/zkp/generate', {
+        method: 'POST',
+        body: JSON.stringify({ statement }),
+      });
+      state.lastZkpBundle = bundle;
+      document.getElementById('zkp-proof-out').value = `c: ${bundle.challenge_c}\ns: ${bundle.response_s}`;
+      document.getElementById('zkp-verify-btn').disabled = false;
+      document.getElementById('zkp-tamper-btn').disabled = false;
+      showInline('zkp-msg', `Bukti Schnorr ${bundle.group_bits}-bit dibuat. ${bundle.note}`);
+      toast('Bukti Zero-Knowledge berhasil dihasilkan.');
+    } catch (err) {
+      showInline('zkp-msg', err.message, true);
+    }
+  });
+
+  document.getElementById('zkp-verify-btn')?.addEventListener('click', async () => {
+    if (!state.lastZkpBundle) return;
+    try {
+      const res = await apiFetch('/api/quantum/zkp/verify', {
+        method: 'POST',
+        body: JSON.stringify({
+          statement: document.getElementById('zkp-statement').value.trim(),
+          public_key_y: state.lastZkpBundle.public_key_y,
+          commitment_t: state.lastZkpBundle.commitment_t,
+          challenge_c: state.lastZkpBundle.challenge_c,
+          response_s: state.lastZkpBundle.response_s,
+        }),
+      });
+      showInline('zkp-msg', res.message, !res.valid);
+    } catch (err) {
+      showInline('zkp-msg', err.message, true);
+    }
+  });
+
+  document.getElementById('zkp-tamper-btn')?.addEventListener('click', async () => {
+    if (!state.lastZkpBundle) return;
+    const orig = state.lastZkpBundle.response_s;
+    const flippedLast = orig.endsWith('0') ? '1' : '0';
+    const tamperedS = orig.slice(0, -1) + flippedLast;
+    try {
+      const res = await apiFetch('/api/quantum/zkp/verify', {
+        method: 'POST',
+        body: JSON.stringify({
+          statement: document.getElementById('zkp-statement').value.trim(),
+          public_key_y: state.lastZkpBundle.public_key_y,
+          commitment_t: state.lastZkpBundle.commitment_t,
+          challenge_c: state.lastZkpBundle.challenge_c,
+          response_s: tamperedS,
+        }),
+      });
+      showInline('zkp-msg', `Uji manipulasi (response_s diubah 1 nibble): ${res.message}`, !res.valid);
+    } catch (err) {
+      showInline('zkp-msg', err.message, true);
+    }
+  });
+
+  // Quantum & Zero-Knowledge Lab — Lamport One-Time Signature
+  document.getElementById('lamport-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const message = document.getElementById('lamport-message').value.trim();
+      const bundle = await apiFetch('/api/quantum/lamport/sign', {
+        method: 'POST',
+        body: JSON.stringify({ message }),
+      });
+      state.lastLamportBundle = bundle;
+      document.getElementById('lamport-root-out').value = `PK Root: ${bundle.public_key_root}\nDigest: ${bundle.digest_sha256}`;
+      document.getElementById('lamport-verify-btn').disabled = false;
+      document.getElementById('lamport-tamper-btn').disabled = false;
+      showInline('lamport-msg', `Tanda tangan Lamport 256-bit dibuat (${bundle.signature_bytes} byte).`);
+      toast('Tanda tangan pasca-kuantum Lamport siap diverifikasi.');
+    } catch (err) {
+      showInline('lamport-msg', err.message, true);
+    }
+  });
+
+  document.getElementById('lamport-verify-btn')?.addEventListener('click', async () => {
+    if (!state.lastLamportBundle) return;
+    try {
+      const res = await apiFetch('/api/quantum/lamport/verify', {
+        method: 'POST',
+        body: JSON.stringify({
+          message: document.getElementById('lamport-message').value.trim(),
+          public_key_pairs: state.lastLamportBundle.public_key_pairs,
+          signature: state.lastLamportBundle.signature,
+        }),
+      });
+      showInline('lamport-msg', res.message, !res.valid);
+    } catch (err) {
+      showInline('lamport-msg', err.message, true);
+    }
+  });
+
+  document.getElementById('lamport-tamper-btn')?.addEventListener('click', async () => {
+    if (!state.lastLamportBundle) return;
+    try {
+      const tamperedMsg = `${document.getElementById('lamport-message').value.trim()}!`;
+      const res = await apiFetch('/api/quantum/lamport/verify', {
+        method: 'POST',
+        body: JSON.stringify({
+          message: tamperedMsg,
+          public_key_pairs: state.lastLamportBundle.public_key_pairs,
+          signature: state.lastLamportBundle.signature,
+        }),
+      });
+      showInline('lamport-msg', `Uji ubah pesan ("${tamperedMsg}"): ${res.message}`, !res.valid);
+    } catch (err) {
+      showInline('lamport-msg', err.message, true);
+    }
+  });
+
+  // Quantum & Zero-Knowledge Lab — Merkle Tree Inclusion Proof
+  document.getElementById('merkle-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const txId = Number(document.getElementById('merkle-tx-id').value);
+    const detailsEl = document.getElementById('merkle-details');
+    const listEl = document.getElementById('merkle-path-list');
+    try {
+      const proof = await apiFetch(`/api/quantum/merkle/proof/${encodeURIComponent(txId)}`);
+      document.getElementById('merkle-root').textContent = proof.merkle_root;
+      document.getElementById('merkle-depth').textContent = String(proof.tree_depth);
+      document.getElementById('merkle-leaves').textContent = `${proof.total_leaves} tx (indeks #${proof.leaf_index})`;
+      if (detailsEl) detailsEl.hidden = false;
+
+      if (listEl) {
+        listEl.replaceChildren();
+        for (const step of proof.audit_path || []) {
+          const li = document.createElement('li');
+          li.className = 'mono';
+          li.textContent = `Level ${step.level} [${step.position === 'left' ? 'KIRI' : 'KANAN'}] · ${step.sibling_hash.slice(0, 22)}...`;
+          listEl.appendChild(li);
+        }
+        listEl.hidden = (proof.audit_path || []).length === 0;
+      }
+
+      showInline(
+        'merkle-msg',
+        proof.verified
+          ? `Bukti inklusi Merkle terverifikasi untuk Transaksi #${proof.tx_id}.`
+          : `Verifikasi Merkle gagal untuk Transaksi #${proof.tx_id}.`,
+        !proof.verified
+      );
+    } catch (err) {
+      if (detailsEl) detailsEl.hidden = true;
+      if (listEl) listEl.hidden = true;
+      showInline('merkle-msg', err.message, true);
+    }
+  });
+
+  // Quantum & Zero-Knowledge Lab — CSPRNG Entropy
+  document.getElementById('gen-entropy-btn')?.addEventListener('click', fetchEntropy);
+  fetchEntropy();
 
   // Modals & Command Palette
   document.getElementById('detail-close')?.addEventListener('click', () => {

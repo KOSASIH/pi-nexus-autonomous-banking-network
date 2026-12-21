@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css">
-  <script src="app.js" defer></script>
+  <link rel="stylesheet" href="styles.css?v=5">
+  <script src="app.js?v=5" defer></script>
 </head>
 <body>
   <canvas id="galaxy-canvas" aria-hidden="true"></canvas>
@@ -40,7 +40,11 @@
         </button>
       </div>
 
-      <nav class="sidebar-nav">
+      <div class="sidebar-search-wrap">
+        <input type="search" id="sidebar-filter" class="sidebar-filter" placeholder="Cari menu navigasi..." aria-label="Filter menu sidebar">
+      </div>
+
+      <nav class="sidebar-nav" id="sidebar-nav">
         <div class="sidebar-group">
           <div class="sidebar-group-label">Utama</div>
           <button type="button" class="sidebar-item active" data-nav="observatorium" title="Observatorium">
@@ -58,6 +62,10 @@
           <button type="button" class="sidebar-item" data-nav="buku-besar" title="Buku Besar">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
             <span class="sidebar-label">Buku Besar</span>
+          </button>
+          <button type="button" class="sidebar-item" data-nav="analitik" title="Analitik Prediktif">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 5-6"/></svg>
+            <span class="sidebar-label">Analitik Prediktif</span>
           </button>
         </div>
 
@@ -87,6 +95,10 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m17 3 4 4-4 4"/><path d="M3 7h18"/><path d="m7 21-4-4 4-4"/><path d="M21 17H3"/></svg>
             <span class="sidebar-label">Swap &amp; Bridge</span>
           </button>
+          <button type="button" class="sidebar-item" data-nav="otomasi" title="Otomasi Perbankan Otonom">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+            <span class="sidebar-label">Otomasi Otonom</span>
+          </button>
         </div>
 
         <div class="sidebar-group">
@@ -98,6 +110,10 @@
           <button type="button" class="sidebar-item" data-nav="kriptografi" title="Kriptografi">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
             <span class="sidebar-label">Kriptografi</span>
+          </button>
+          <button type="button" class="sidebar-item" data-nav="kuantum" title="Lab Kuantum & ZKP">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2.5"/><ellipse cx="12" cy="12" rx="9" ry="3.8"/><ellipse cx="12" cy="12" rx="9" ry="3.8" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="9" ry="3.8" transform="rotate(120 12 12)"/></svg>
+            <span class="sidebar-label">Lab Kuantum &amp; ZKP</span>
           </button>
           <button type="button" class="sidebar-item" data-nav="aegispi" title="Skalabilitas AegisPi">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="1"/><rect x="3" y="14" width="18" height="6" rx="1"/><path d="M7 7h.01M7 17h.01"/></svg>
@@ -111,7 +127,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           <span class="sidebar-label">Cari perintah</span>
         </button>
-        <div class="sidebar-footer-note text-dim" style="font-size:0.75rem; padding:0 10px;">
+        <div class="sidebar-footer-note">
           Stellar SCP · Ed25519 StrKey
         </div>
       </div>
@@ -1459,6 +1475,273 @@
                   <textarea id="sha-output" class="mono" rows="3" readonly></textarea>
                 </div>
                 <button type="button" class="btn btn-ghost btn-sm" id="copy-sha-btn">Salin Digest</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW: ANALITIK PREDIKTIF (OLS Linear Regression, Gini & HHI)
+        ================================================================ -->
+        <section class="view" id="view-analitik" data-view="analitik">
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">Porting Predictive Analytics Engine</p>
+              <h1 class="section-title">Analitik Prediktif &amp; Distribusi Jaringan</h1>
+              <p class="section-desc">
+                Regresi linear Ordinary Least Squares (OLS) langsung atas volume buku besar, proyeksi 5 periode ke depan, volatilitas standar deviasi, koefisien Gini, dan indeks konsentrasi HHI.
+              </p>
+            </div>
+            <button type="button" class="btn btn-secondary" id="refresh-predictive-btn">Hitung Ulang Model</button>
+          </div>
+
+          <div class="kpi-strip" style="margin-top:0; margin-bottom:24px;">
+            <div class="kpi-cell">
+              <div class="kpi-label">Tren &amp; Slope OLS</div>
+              <div class="kpi-value"><span id="pred-trend">-</span><span class="kpi-unit" id="pred-slope">0</span></div>
+              <div class="kpi-note">Koefisien determinasi R²: <span id="pred-r2" class="mono">-</span></div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Rata-rata Nominal</div>
+              <div class="kpi-value"><span id="pred-mean">-</span><span class="kpi-unit">PI</span></div>
+              <div class="kpi-note">Sampel: <span id="pred-samples" class="mono">0</span> transaksi</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Volatilitas (Std Dev)</div>
+              <div class="kpi-value"><span id="pred-std">-</span><span class="kpi-unit">PI</span></div>
+              <div class="kpi-note">Simpangan baku nominal</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Gini / Indeks HHI</div>
+              <div class="kpi-value"><span id="pred-gini">-</span><span class="kpi-unit" id="pred-hhi">HHI -</span></div>
+              <div class="kpi-note">Konsentrasi distribusi saldo akun</div>
+            </div>
+          </div>
+
+          <div class="dual-split">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Kurva Regresi &amp; Proyeksi 5 Periode</h2>
+              <p class="section-desc" style="font-size:0.84rem;">
+                Batang biru menampilkan transaksi aktual, garis sian adalah regresi OLS, dan garis putus-putus emas adalah proyeksi T+1 hingga T+5.
+              </p>
+              <div class="chart-wrap">
+                <svg id="predictive-chart-svg" class="chart-svg" role="img" aria-label="Grafik regresi linear dan proyeksi nominal transaksi"></svg>
+              </div>
+            </div>
+
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem; margin-bottom:12px;">Tabel Proyeksi OLS</h2>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Periode</th>
+                      <th class="num">Proyeksi Nominal</th>
+                    </tr>
+                  </thead>
+                  <tbody id="forecast-table-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW: OTOMASI PERBANKAN OTONOM (subscription.sol & autonomous_agent.py)
+        ================================================================ -->
+        <section class="view" id="view-otomasi" data-view="otomasi">
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">Porting Subscription &amp; Autonomous Agent</p>
+              <h1 class="section-title">Mesin Otomasi Perbankan</h1>
+              <p class="section-desc">
+                Buat aturan pembayaran berkala atau auto-sweep ambang saldo antar rekening Stellar SCP, jalankan eksekusi nyata ke buku besar, dan kelola status aktifnya.
+              </p>
+            </div>
+          </div>
+
+          <div class="wallet-actions-grid" style="margin-top:0;">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Buat Aturan Otomasi Baru</h2>
+              <form id="automation-form" class="form-grid" style="margin-top:14px;">
+                <div class="field">
+                  <label for="auto-name">Nama Aturan</label>
+                  <input type="text" id="auto-name" placeholder="contoh: Auto-Sweep Cadangan Harian" required>
+                </div>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="auto-type">Jenis Aturan</label>
+                    <select id="auto-type">
+                      <option value="subscription">Pembayaran Berkala</option>
+                      <option value="auto_sweep">Auto-Sweep Ambang Saldo</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="auto-amount">Nominal Transfer (PI)</label>
+                    <input type="number" id="auto-amount" min="0.01" step="0.01" value="20" required>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="auto-source">Akun Sumber (G...)</label>
+                  <input type="text" id="auto-source" class="mono" placeholder="G..." required>
+                </div>
+                <div class="field">
+                  <label for="auto-target">Akun Tujuan (G...)</label>
+                  <input type="text" id="auto-target" class="mono" placeholder="G..." required>
+                </div>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="auto-threshold">Ambang Auto-Sweep (PI)</label>
+                    <input type="number" id="auto-threshold" min="0" step="1" value="500">
+                  </div>
+                  <div class="field">
+                    <label for="auto-interval">Jadwal / Label Kondisi</label>
+                    <input type="text" id="auto-interval" placeholder="Setiap 7 hari">
+                  </div>
+                </div>
+                <button type="submit" class="btn btn-primary">Simpan Aturan Otonom</button>
+              </form>
+              <div id="auto-msg" class="inline-msg" hidden></div>
+            </div>
+
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem; margin-bottom:12px;">Daftar Aturan Aktif</h2>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Aturan</th>
+                      <th>Jenis</th>
+                      <th class="num">Nominal</th>
+                      <th class="num">Eksekusi</th>
+                      <th>Status</th>
+                      <th>Tindakan</th>
+                    </tr>
+                  </thead>
+                  <tbody id="automation-table-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW: LAB KUANTUM & ZERO-KNOWLEDGE PROOF
+        ================================================================ -->
+        <section class="view" id="view-kuantum" data-view="kuantum">
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">Schnorr NIZK · Merkle Proof · Lamport PQC · CSPRNG</p>
+              <h1 class="section-title">Laboratorium Kuantum &amp; ZKP</h1>
+              <p class="section-desc">
+                Bukti kriptografi Zero-Knowledge Schnorr pada grup prima aman 768-bit, pembuktian inklusi pohon Merkle atas buku besar aktif, tanda tangan pasca-kuantum Lamport SHA-256, dan analisis entropi Shannon.
+              </p>
+            </div>
+          </div>
+
+          <div class="wallet-actions-grid" style="margin-top:0;">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Bukti Zero-Knowledge (Schnorr NIZK)</h2>
+              <p class="section-desc" style="font-size:0.84rem; margin-bottom:12px;">
+                Membuktikan pengetahuan rahasia x dengan persamaan g^s ≡ t · y^c (mod p) tanpa pernah mengungkapkan x ke verifier.
+              </p>
+              <form id="zkp-form" class="form-grid">
+                <div class="field">
+                  <label for="zkp-statement">Pernyataan Publik</label>
+                  <input type="text" id="zkp-statement" value="Bukti kepemilikan otorisasi node Stellar SCP" required>
+                </div>
+                <div class="toolbar-group">
+                  <button type="submit" class="btn btn-primary btn-sm">Hasilkan Bukti ZKP</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="zkp-verify-btn" disabled>Verifikasi Bukti</button>
+                  <button type="button" class="btn btn-danger btn-sm" id="zkp-tamper-btn" disabled>Uji Manipulasi</button>
+                </div>
+                <div class="field">
+                  <label for="zkp-proof-out">Challenge (c) &amp; Response (s) Hex</label>
+                  <textarea id="zkp-proof-out" class="mono" rows="3" readonly placeholder="Klik Hasilkan Bukti ZKP..."></textarea>
+                </div>
+              </form>
+              <div id="zkp-msg" class="inline-msg" hidden></div>
+            </div>
+
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Tanda Tangan Pasca-Kuantum (Lamport OTS)</h2>
+              <p class="section-desc" style="font-size:0.84rem; margin-bottom:12px;">
+                Skema tanda tangan berbasis fungsi hash SHA-256 (256 pasangan kunci) yang tahan terhadap ancaman algoritma kuantum Shor.
+              </p>
+              <form id="lamport-form" class="form-grid">
+                <div class="field">
+                  <label for="lamport-message">Pesan untuk Ditandatangani</label>
+                  <input type="text" id="lamport-message" value="Otorisasi cadangan kuantum Pi Nexus" required>
+                </div>
+                <div class="toolbar-group">
+                  <button type="submit" class="btn btn-primary btn-sm">Tandatangani (256-bit)</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="lamport-verify-btn" disabled>Verifikasi 256 Bit</button>
+                  <button type="button" class="btn btn-danger btn-sm" id="lamport-tamper-btn" disabled>Ubah Pesan</button>
+                </div>
+                <div class="field">
+                  <label for="lamport-root-out">Root Kunci Publik &amp; Digest Pesan</label>
+                  <textarea id="lamport-root-out" class="mono" rows="3" readonly placeholder="Klik Tandatangani (256-bit)..."></textarea>
+                </div>
+              </form>
+              <div id="lamport-msg" class="inline-msg" hidden></div>
+            </div>
+          </div>
+
+          <div class="section-block wallet-actions-grid" style="margin-top:24px;">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Bukti Inklusi Pohon Merkle (Ledger Nyata)</h2>
+              <form id="merkle-form" class="form-grid" style="margin-top:12px;">
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="merkle-tx-id">ID Transaksi Buku Besar</label>
+                    <input type="number" id="merkle-tx-id" min="1" value="1" required>
+                  </div>
+                  <div class="field" style="justify-content:flex-end;">
+                    <button type="submit" class="btn btn-primary btn-sm">Buat Audit Path Merkle</button>
+                  </div>
+                </div>
+              </form>
+              <div id="merkle-msg" class="inline-msg" hidden></div>
+              <div id="merkle-details" class="byte-grid" hidden style="margin-top:14px;">
+                <div style="grid-column: 1 / -1;">
+                  <div class="byte-item-label">Merkle Root (SHA-256)</div>
+                  <div class="byte-item-val" id="merkle-root">-</div>
+                </div>
+                <div>
+                  <div class="byte-item-label">Kedalaman Pohon</div>
+                  <div class="byte-item-val" id="merkle-depth">-</div>
+                </div>
+                <div>
+                  <div class="byte-item-label">Total Daun Transaksi</div>
+                  <div class="byte-item-val" id="merkle-leaves">-</div>
+                </div>
+              </div>
+              <ul id="merkle-path-list" class="factor-list" hidden></ul>
+            </div>
+
+            <div class="panel">
+              <div class="section-header" style="margin-bottom:12px;">
+                <div>
+                  <h2 class="section-title" style="font-size:1.15rem;">Entropi Kriptografi CSPRNG</h2>
+                  <p class="section-desc" style="font-size:0.84rem;">
+                    Acak 256-bit sejati dari crypto.randomBytes lengkap dengan skor entropi Shannon.
+                  </p>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" id="gen-entropy-btn">Bangkitkan</button>
+              </div>
+              <div class="byte-grid">
+                <div style="grid-column: 1 / -1;">
+                  <div class="byte-item-label">Kunci Acak (Hex 256-bit)</div>
+                  <div class="byte-item-val" id="entropy-hex">-</div>
+                </div>
+                <div>
+                  <div class="byte-item-label">Entropi Shannon</div>
+                  <div class="byte-item-val" id="entropy-shannon">-</div>
+                </div>
+                <div>
+                  <div class="byte-item-label">Base64</div>
+                  <div class="byte-item-val" id="entropy-b64">-</div>
+                </div>
               </div>
             </div>
           </div>

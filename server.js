@@ -1671,8 +1671,10 @@ let nextStakeId = 1;
 let nextSwapId = 1;
 let nextBridgeId = 1;
 let nextDidId = 1;
+let nextRuleId = 1;
 
 const proposals = [];
+const automationRules = [];
 const impactPools = [
   {
     id: 'pool-green-node',
@@ -1821,6 +1823,37 @@ function seedUpgradeData() {
   if (treasury && !rbacAssignments.has(treasury.address)) rbacAssignments.set(treasury.address, 'admin');
   if (meridian && !rbacAssignments.has(meridian.address)) rbacAssignments.set(meridian.address, 'validator');
   if (member && !rbacAssignments.has(member.address)) rbacAssignments.set(member.address, 'member');
+
+  if (automationRules.length === 0 && meridian && member) {
+    automationRules.push({
+      id: nextRuleId++,
+      name: 'Auto-Sweep Likuiditas Meridian',
+      type: 'auto_sweep',
+      source_address: meridian.address,
+      target_address: member.address,
+      amount: 25,
+      threshold: 2500,
+      interval_label: 'Saat saldo > 2.500 PI',
+      active: true,
+      executions: 0,
+      last_run_at: null,
+      created_at: new Date().toISOString(),
+    });
+    automationRules.push({
+      id: nextRuleId++,
+      name: 'Langganan Riset Kuantum Mingguan',
+      type: 'subscription',
+      source_address: treasury.address,
+      target_address: member.address,
+      amount: 15,
+      threshold: 0,
+      interval_label: 'Setiap 7 hari',
+      active: true,
+      executions: 0,
+      last_run_at: null,
+      created_at: new Date().toISOString(),
+    });
+  }
 }
 
 // Atomic JSON Snapshot Persistence
@@ -1852,6 +1885,7 @@ function serializeState() {
       nextSwapId,
       nextBridgeId,
       nextDidId,
+      nextRuleId,
     },
     users: Array.from(users.entries()),
     accounts: Array.from(accountsById.entries()),
@@ -1875,6 +1909,7 @@ function serializeState() {
     bridgeTransfers,
     didIdentities,
     rbacAssignments: Array.from(rbacAssignments.entries()),
+    automationRules,
   };
 }
 
@@ -1922,6 +1957,7 @@ function loadSnapshotIfExists() {
     if (c.nextSwapId) nextSwapId = c.nextSwapId;
     if (c.nextBridgeId) nextBridgeId = c.nextBridgeId;
     if (c.nextDidId) nextDidId = c.nextDidId;
+    if (c.nextRuleId) nextRuleId = c.nextRuleId;
 
     users.clear();
     usersByEmail.clear();
@@ -1975,6 +2011,7 @@ function loadSnapshotIfExists() {
     replaceArr(bridgeTransfers, data.bridgeTransfers);
     replaceArr(didIdentities, data.didIdentities);
     replaceMap(rbacAssignments, data.rbacAssignments);
+    replaceArr(automationRules, data.automationRules);
 
     persistenceMeta.restored_from_disk = true;
     persistenceMeta.last_saved_at = data.saved_at || new Date().toISOString();
@@ -1990,7 +2027,7 @@ const didRestore = loadSnapshotIfExists();
 if (!didRestore) {
   seedUpgradeData();
   saveSnapshotNow();
-} else if (proposals.length === 0 || didIdentities.length === 0) {
+} else if (proposals.length === 0 || didIdentities.length === 0 || automationRules.length === 0) {
   seedUpgradeData();
   saveSnapshotNow();
 }
@@ -2474,6 +2511,459 @@ app.post('/api/system/save-snapshot', (_req, res) => {
     message: `Snapshot berhasil disimpan (${(persistenceMeta.size_bytes / 1024).toFixed(2)} KB).`,
     ...persistenceMeta,
     size_kb: Number((persistenceMeta.size_bytes / 1024).toFixed(2)),
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 12. Quantum & Zero-Knowledge Lab
+//     (Schnorr NIZK ZKP, Merkle Tree Proof, Post-Quantum Lamport OTS, CSPRNG)
+// ---------------------------------------------------------------------------
+// RFC 3526 2048-bit MODP Group 14 safe prime would be great, or compact 256-bit
+// safe prime for fast deterministic browser display; using genuine RFC 2409
+// Oakley 768-bit MODP prime where g = 2 and q = (p - 1) / 2.
+const ZKP_P = BigInt(
+  '0xFFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74' +
+    '020BBEA63B139B22514A08798E3404DDEF9519B3CD3A431B302B0A6DF25F1437' +
+    '4FE1356D6D51C245E485B576625E7EC6F44C42E9A63A3620FFFFFFFFFFFFFFFF'
+);
+const ZKP_Q = (ZKP_P - 1n) / 2n;
+const ZKP_G = 2n;
+
+function modPow(base, exp, mod) {
+  let result = 1n;
+  let b = ((base % mod) + mod) % mod;
+  let e = exp;
+  while (e > 0n) {
+    if (e & 1n) result = (result * b) % mod;
+    e >>= 1n;
+    b = (b * b) % mod;
+  }
+  return result;
+}
+
+function randomBigIntBelow(max) {
+  const byteLen = Math.ceil(max.toString(16).length / 2);
+  let val = 0n;
+  do {
+    val = BigInt('0x' + crypto.randomBytes(byteLen).toString('hex')) % max;
+  } while (val <= 1n);
+  return val;
+}
+
+function fiatShamirChallenge(yHex, tHex, message) {
+  const digest = sha256(`schnorr:${ZKP_G.toString(16)}:${yHex}:${tHex}:${message}`);
+  return (BigInt('0x' + digest) % (ZKP_Q - 1n)) + 1n;
+}
+
+app.post('/api/quantum/zkp/generate', (req, res) => {
+  const statement = String(req.body?.statement || 'Kepemilikan saldo Stellar SCP').trim();
+  const x = randomBigIntBelow(ZKP_Q);
+  const r = randomBigIntBelow(ZKP_Q);
+  const y = modPow(ZKP_G, x, ZKP_P);
+  const t = modPow(ZKP_G, r, ZKP_P);
+  const yHex = y.toString(16);
+  const tHex = t.toString(16);
+  const c = fiatShamirChallenge(yHex, tHex, statement);
+  const s = (r + c * x) % ZKP_Q;
+
+  return res.json({
+    protocol: 'Schnorr NIZK (Fiat-Shamir SHA-256)',
+    group_bits: 768,
+    statement,
+    public_key_y: yHex,
+    commitment_t: tHex,
+    challenge_c: c.toString(16),
+    response_s: s.toString(16),
+    secret_disclosed: false,
+    note: 'Rahasia x tidak pernah dikirim ke verifier.',
+  });
+});
+
+app.post('/api/quantum/zkp/verify', (req, res) => {
+  try {
+    const statement = String(req.body?.statement || '').trim();
+    const yHex = String(req.body?.public_key_y || '').trim().replace(/^0x/, '');
+    const tHex = String(req.body?.commitment_t || '').trim().replace(/^0x/, '');
+    const cHex = String(req.body?.challenge_c || '').trim().replace(/^0x/, '');
+    const sHex = String(req.body?.response_s || '').trim().replace(/^0x/, '');
+    if (!yHex || !tHex || !cHex || !sHex) {
+      return res.status(400).json({ error: 'Seluruh parameter bukti ZKP wajib diisi.' });
+    }
+    const y = BigInt('0x' + yHex);
+    const t = BigInt('0x' + tHex);
+    const cInput = BigInt('0x' + cHex);
+    const s = BigInt('0x' + sHex);
+
+    const expectedC = fiatShamirChallenge(yHex, tHex, statement);
+    const lhs = modPow(ZKP_G, s, ZKP_P);
+    const rhs = (t * modPow(y, cInput, ZKP_P)) % ZKP_P;
+    const eqValid = lhs === rhs;
+    const challengeValid = cInput === expectedC;
+    const valid = eqValid && challengeValid;
+
+    return res.json({
+      valid,
+      equation_valid: eqValid,
+      challenge_valid: challengeValid,
+      message: valid
+        ? 'Bukti Zero-Knowledge valid: verifier yakin tanpa mengetahui rahasia x.'
+        : !challengeValid
+        ? 'Gagal: challenge Fiat-Shamir tidak cocok dengan pernyataan atau komitmen.'
+        : 'Gagal: persamaan grup g^s ≡ t · y^c (mod p) tidak terpenuhi.',
+    });
+  } catch {
+    return res.status(400).json({ error: 'Format heksadesimal parameter ZKP tidak valid.' });
+  }
+});
+
+// Merkle Tree Inclusion Proof over live ledger transactions
+function buildMerkleTree(leaves) {
+  if (leaves.length === 0) return [[sha256('EMPTY_LEDGER')]];
+  const levels = [leaves.map((h) => String(h))];
+  while (levels[levels.length - 1].length > 1) {
+    const cur = levels[levels.length - 1];
+    const next = [];
+    for (let i = 0; i < cur.length; i += 2) {
+      const left = cur[i];
+      const right = cur[i + 1] ?? cur[i];
+      next.push(sha256(left + right));
+    }
+    levels.push(next);
+  }
+  return levels;
+}
+
+app.get('/api/quantum/merkle/proof/:txId', (req, res) => {
+  const txId = Number(req.params.txId);
+  const idx = transactions.findIndex((t) => t.id === txId);
+  if (idx === -1) return res.status(404).json({ error: 'Transaksi tidak ditemukan pada buku besar.' });
+
+  const leaves = transactions.map((t) => t.tx_hash || sha256(`tx:${t.id}:${t.amount}`));
+  const levels = buildMerkleTree(leaves);
+  const root = levels[levels.length - 1][0];
+  const pathSteps = [];
+  let cursor = idx;
+  for (let lvl = 0; lvl < levels.length - 1; lvl++) {
+    const row = levels[lvl];
+    const isRight = cursor % 2 === 1;
+    const siblingIdx = isRight ? cursor - 1 : cursor + 1;
+    const sibling = row[siblingIdx] ?? row[cursor];
+    pathSteps.push({
+      level: lvl,
+      position: isRight ? 'left' : 'right',
+      sibling_hash: sibling,
+    });
+    cursor = Math.floor(cursor / 2);
+  }
+
+  // Recompute root from leaf + audit path
+  let computed = leaves[idx];
+  for (const step of pathSteps) {
+    computed = step.position === 'left' ? sha256(step.sibling_hash + computed) : sha256(computed + step.sibling_hash);
+  }
+
+  return res.json({
+    tx_id: txId,
+    leaf_hash: leaves[idx],
+    leaf_index: idx,
+    total_leaves: leaves.length,
+    tree_depth: levels.length - 1,
+    merkle_root: root,
+    verified: computed === root,
+    audit_path: pathSteps,
+  });
+});
+
+// Post-Quantum Lamport One-Time Signature (SHA-256 hash-based)
+function digestToBits(hexDigest) {
+  const bits = [];
+  for (let i = 0; i < hexDigest.length; i++) {
+    const nibble = parseInt(hexDigest[i], 16);
+    for (let b = 3; b >= 0; b--) bits.push((nibble >> b) & 1);
+  }
+  return bits;
+}
+
+app.post('/api/quantum/lamport/sign', (req, res) => {
+  const message = String(req.body?.message || '').trim();
+  if (!message) return res.status(400).json({ error: 'Pesan untuk ditandatangani wajib diisi.' });
+  const digest = sha256(message);
+  const bits = digestToBits(digest);
+
+  const pubKeyPairs = [];
+  const signature = [];
+  for (let i = 0; i < 256; i++) {
+    const sk0 = crypto.randomBytes(32).toString('hex');
+    const sk1 = crypto.randomBytes(32).toString('hex');
+    const pk0 = sha256(sk0);
+    const pk1 = sha256(sk1);
+    pubKeyPairs.push([pk0, pk1]);
+    signature.push(bits[i] === 0 ? sk0 : sk1);
+  }
+
+  return res.json({
+    scheme: 'Lamport One-Time Signature (SHA-256, 256-bit)',
+    message,
+    digest_sha256: digest,
+    public_key_root: sha256(JSON.stringify(pubKeyPairs)),
+    public_key_pairs: pubKeyPairs,
+    signature,
+    signature_bytes: 256 * 32,
+  });
+});
+
+app.post('/api/quantum/lamport/verify', (req, res) => {
+  const message = String(req.body?.message || '').trim();
+  const pubKeyPairs = req.body?.public_key_pairs;
+  const signature = req.body?.signature;
+  if (!message || !Array.isArray(pubKeyPairs) || !Array.isArray(signature) || pubKeyPairs.length !== 256 || signature.length !== 256) {
+    return res.status(400).json({ error: 'Data kunci publik atau tanda tangan Lamport tidak lengkap.' });
+  }
+  const digest = sha256(message);
+  const bits = digestToBits(digest);
+  let matched = 0;
+  for (let i = 0; i < 256; i++) {
+    const expectedHash = pubKeyPairs[i]?.[bits[i]];
+    if (sha256(signature[i]) === expectedHash) matched += 1;
+  }
+  return res.json({
+    valid: matched === 256,
+    bits_verified: matched,
+    total_bits: 256,
+    digest_sha256: digest,
+    message:
+      matched === 256
+        ? 'Valid (256/256 bit hash cocok): tanda tangan pasca-kuantum autentik.'
+        : `Tidak valid (${matched}/256 bit cocok): pesan atau tanda tangan telah dimodifikasi.`,
+  });
+});
+
+// CSPRNG Entropy & Shannon Score
+app.get('/api/quantum/entropy', (_req, res) => {
+  const buf = crypto.randomBytes(32);
+  const freq = new Array(256).fill(0);
+  for (const byte of buf) freq[byte] += 1;
+  let shannon = 0;
+  for (const count of freq) {
+    if (count > 0) {
+      const p = count / buf.length;
+      shannon -= p * Math.log2(p);
+    }
+  }
+  return res.json({
+    hex: buf.toString('hex'),
+    base64: buf.toString('base64'),
+    bits: buf.length * 8,
+    shannon_entropy_per_byte: Number(shannon.toFixed(4)),
+    theoretical_max_for_32_bytes: 5.0,
+    source: 'Node.js CSPRNG (crypto.randomBytes)',
+    generated_at: new Date().toISOString(),
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 13. Autonomous Banking Automation Engine (subscription.sol & autonomous_agent.py)
+// ---------------------------------------------------------------------------
+app.get('/api/automation/rules', (_req, res) => {
+  return res.json([...automationRules].reverse());
+});
+
+app.post('/api/automation/rules', (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  const type = String(req.body?.type || 'subscription').trim();
+  const sourceAddress = String(req.body?.source_address || '').trim();
+  const targetAddress = String(req.body?.target_address || '').trim();
+  const amount = Number(req.body?.amount);
+  const threshold = Number(req.body?.threshold) || 0;
+  const intervalLabel = String(req.body?.interval_label || '').trim();
+
+  if (!name) return res.status(400).json({ error: 'Nama aturan otomasi wajib diisi.' });
+  if (!['subscription', 'auto_sweep'].includes(type)) {
+    return res.status(400).json({ error: 'Jenis aturan harus subscription atau auto_sweep.' });
+  }
+  if (!accountsByAddress.has(sourceAddress) || !accountsByAddress.has(targetAddress)) {
+    return res.status(404).json({ error: 'Akun sumber atau tujuan tidak terdaftar.' });
+  }
+  if (sourceAddress === targetAddress) {
+    return res.status(400).json({ error: 'Akun sumber dan tujuan tidak boleh sama.' });
+  }
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return res.status(400).json({ error: 'Nominal harus lebih dari 0.' });
+  }
+
+  const rule = {
+    id: nextRuleId++,
+    name,
+    type,
+    source_address: sourceAddress,
+    target_address: targetAddress,
+    amount,
+    threshold: type === 'auto_sweep' ? Math.max(0, threshold) : 0,
+    interval_label: intervalLabel || (type === 'auto_sweep' ? `Saat saldo > ${threshold} PI` : 'Setiap 7 hari'),
+    active: true,
+    executions: 0,
+    last_run_at: null,
+    created_at: new Date().toISOString(),
+  };
+  automationRules.push(rule);
+  return res.status(201).json(rule);
+});
+
+app.post('/api/automation/rules/:id/toggle', (req, res) => {
+  const id = Number(req.params.id);
+  const rule = automationRules.find((r) => r.id === id);
+  if (!rule) return res.status(404).json({ error: 'Aturan otomasi tidak ditemukan.' });
+  rule.active = !rule.active;
+  return res.json({
+    message: `Aturan "${rule.name}" ${rule.active ? 'diaktifkan' : 'dijeda'}.`,
+    rule,
+  });
+});
+
+app.post('/api/automation/rules/:id/run', (req, res) => {
+  const id = Number(req.params.id);
+  const rule = automationRules.find((r) => r.id === id);
+  if (!rule) return res.status(404).json({ error: 'Aturan otomasi tidak ditemukan.' });
+  if (!rule.active) return res.status(400).json({ error: 'Aktifkan aturan terlebih dahulu sebelum menjalankan.' });
+
+  const src = accountsByAddress.get(rule.source_address);
+  const dst = accountsByAddress.get(rule.target_address);
+  if (!src || !dst) return res.status(404).json({ error: 'Akun sumber atau tujuan tidak ditemukan.' });
+  if (rule.type === 'auto_sweep' && src.balance <= rule.threshold) {
+    return res.status(400).json({
+      error: `Kondisi auto-sweep belum terpenuhi (saldo ${src.balance.toFixed(2)} <= ambang ${rule.threshold} PI).`,
+    });
+  }
+  if (src.balance < rule.amount) {
+    return res.status(400).json({ error: 'Saldo akun sumber tidak mencukupi.' });
+  }
+
+  src.balance -= rule.amount;
+  dst.balance += rule.amount;
+  ensureAssetBalances(src);
+  ensureAssetBalances(dst);
+
+  const ts = new Date().toISOString();
+  const tx = {
+    id: nextTxId++,
+    sender_id: src.id,
+    sender_address: src.address,
+    receiver_id: dst.id,
+    receiver_address: dst.address,
+    amount: rule.amount,
+    currency_id: 1,
+    currency: 'PI',
+    memo: `Otomasi [${rule.type}]: ${rule.name}`,
+    status: 'pending',
+    timestamp: ts,
+    tx_hash: sha256(`auto:${rule.id}:${src.address}:${dst.address}:${rule.amount}:${ts}`),
+  };
+  transactions.push(tx);
+  rule.executions += 1;
+  rule.last_run_at = ts;
+
+  return res.json({
+    message: `Aturan "${rule.name}" berhasil dijalankan (${rule.amount} PI ditransfer).`,
+    rule,
+    transaction: tx,
+  });
+});
+
+app.delete('/api/automation/rules/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const idx = automationRules.findIndex((r) => r.id === id);
+  if (idx === -1) return res.status(404).json({ error: 'Aturan otomasi tidak ditemukan.' });
+  const [removed] = automationRules.splice(idx, 1);
+  return res.json({ message: `Aturan "${removed.name}" dihapus.` });
+});
+
+// ---------------------------------------------------------------------------
+// 14. Predictive Analytics Engine (predictive_analytics.py)
+//     Ordinary Least Squares Linear Regression, Volatility, Gini, and HHI
+// ---------------------------------------------------------------------------
+app.get('/api/analytics/predictive', (_req, res) => {
+  const amounts = transactions.map((t) => Number(t.amount) || 0);
+  const n = amounts.length;
+  let slope = 0;
+  let intercept = 0;
+  let r2 = 0;
+  let mean = 0;
+  let stdDev = 0;
+
+  if (n > 0) {
+    mean = amounts.reduce((a, b) => a + b, 0) / n;
+    const variance = amounts.reduce((s, v) => s + (v - mean) ** 2, 0) / n;
+    stdDev = Math.sqrt(variance);
+  }
+
+  if (n >= 2) {
+    const xMean = (n - 1) / 2;
+    let num = 0;
+    let den = 0;
+    for (let i = 0; i < n; i++) {
+      num += (i - xMean) * (amounts[i] - mean);
+      den += (i - xMean) ** 2;
+    }
+    slope = den === 0 ? 0 : num / den;
+    intercept = mean - slope * xMean;
+
+    let ssRes = 0;
+    let ssTot = 0;
+    for (let i = 0; i < n; i++) {
+      const pred = intercept + slope * i;
+      ssRes += (amounts[i] - pred) ** 2;
+      ssTot += (amounts[i] - mean) ** 2;
+    }
+    r2 = ssTot === 0 ? 1 : Math.max(0, 1 - ssRes / ssTot);
+  } else if (n === 1) {
+    intercept = amounts[0];
+    r2 = 1;
+  }
+
+  const forecast = [];
+  for (let k = 0; k < 5; k++) {
+    const x = n + k;
+    const predicted = Math.max(0, Number((intercept + slope * x).toFixed(2)));
+    forecast.push({ period: `T+${k + 1}`, predicted_amount: predicted });
+  }
+
+  // Balance concentration metrics: Gini coefficient & HHI
+  const bals = Array.from(accountsById.values())
+    .map((a) => Math.max(0, Number(a.balance) || 0))
+    .sort((a, b) => a - b);
+  const totalBal = bals.reduce((s, b) => s + b, 0);
+  let gini = 0;
+  let hhi = 0;
+  if (bals.length > 0 && totalBal > 0) {
+    let weightedSum = 0;
+    for (let i = 0; i < bals.length; i++) {
+      weightedSum += (2 * (i + 1) - bals.length - 1) * bals[i];
+      const sharePct = (bals[i] / totalBal) * 100;
+      hhi += sharePct * sharePct;
+    }
+    gini = Math.max(0, Math.min(1, weightedSum / (bals.length * totalBal)));
+  }
+
+  const trend = slope > 0.5 ? 'Naik' : slope < -0.5 ? 'Turun' : 'Stabil';
+  return res.json({
+    sample_size: n,
+    mean_amount: Number(mean.toFixed(2)),
+    volatility_std: Number(stdDev.toFixed(2)),
+    slope: Number(slope.toFixed(4)),
+    intercept: Number(intercept.toFixed(2)),
+    r_squared: Number(r2.toFixed(4)),
+    trend,
+    gini_coefficient: Number(gini.toFixed(4)),
+    hhi_index: Number(hhi.toFixed(1)),
+    series: amounts.slice(-16).map((v, i, arr) => {
+      const globalIdx = Math.max(0, n - arr.length) + i;
+      return {
+        label: `#${transactions[globalIdx]?.id ?? globalIdx + 1}`,
+        actual: Number(v.toFixed(2)),
+        trend_value: Math.max(0, Number((intercept + slope * globalIdx).toFixed(2))),
+      };
+    }),
+    forecast,
   });
 });
 
