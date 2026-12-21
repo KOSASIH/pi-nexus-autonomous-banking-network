@@ -43,6 +43,15 @@ const state = {
   automationRules: [],
   lastZkpBundle: null,
   lastLamportBundle: null,
+  multisigVaults: [],
+  multisigProposals: [],
+  oracleFeeds: [],
+  insurancePolicies: [],
+  lastAudit: null,
+  auditHistory: [],
+  royaltyContracts: [],
+  royaltyDistributions: [],
+  lastBench: null,
 };
 
 // ---------------------------------------------------------------------------
@@ -241,7 +250,12 @@ const VIEW_TITLES = {
   kriptografi: 'Kriptografi',
   analitik: 'Analitik Prediktif',
   otomasi: 'Otomasi Otonom',
+  multisig: 'Vault Multi-Sig',
+  oracle: 'Oracle & Asuransi',
+  royalti: 'Royalti & Split',
   kuantum: 'Lab Kuantum & ZKP',
+  audit: 'Audit Keamanan',
+  beban: 'Uji Beban & Kinerja',
   aegispi: 'AegisPi',
 };
 
@@ -304,6 +318,8 @@ function switchView(viewName, updateHash = true) {
   } else if (target === 'kuantum') {
     const hexEl = document.getElementById('entropy-hex');
     if (hexEl && hexEl.textContent === '-') fetchEntropy();
+  } else if (target === 'audit') {
+    if (!state.lastAudit) runSecurityAudit();
   }
 }
 
@@ -454,6 +470,63 @@ async function fetchEntropy() {
   }
 }
 
+async function refreshMultisig() {
+  try {
+    const res = await apiFetch('/api/multisig/vaults');
+    state.multisigVaults = res.vaults || [];
+    state.multisigProposals = res.proposals || [];
+    renderMultisigView();
+  } catch (err) {
+    toast(err.message || 'Gagal memuat vault multi-sig.', 'err');
+  }
+}
+
+async function refreshOracleAndInsurance() {
+  try {
+    const [feeds, policies] = await Promise.all([
+      apiFetch('/api/oracle/feeds'),
+      apiFetch('/api/insurance/policies'),
+    ]);
+    state.oracleFeeds = feeds || [];
+    state.insurancePolicies = policies || [];
+    renderOracleFeeds();
+    renderInsuranceTable();
+  } catch (err) {
+    toast(err.message || 'Gagal memuat oracle & asuransi.', 'err');
+  }
+}
+
+async function runSecurityAudit() {
+  try {
+    const report = await apiFetch('/api/audit/run', { method: 'POST' });
+    state.lastAudit = report;
+    state.auditHistory = await apiFetch('/api/audit/history');
+    renderAuditView();
+  } catch (err) {
+    toast(err.message || 'Gagal menjalankan audit keamanan.', 'err');
+  }
+}
+
+async function refreshAuditHistory() {
+  try {
+    state.auditHistory = await apiFetch('/api/audit/history');
+    renderAuditHistory();
+  } catch (err) {
+    toast(err.message || 'Gagal memuat riwayat audit.', 'err');
+  }
+}
+
+async function refreshRoyalties() {
+  try {
+    const res = await apiFetch('/api/royalties');
+    state.royaltyContracts = res.contracts || [];
+    state.royaltyDistributions = res.distributions || [];
+    renderRoyaltiesView();
+  } catch (err) {
+    toast(err.message || 'Gagal memuat kontrak royalti.', 'err');
+  }
+}
+
 async function refreshAllData() {
   try {
     const [analytics, accounts, transactions, blocks, nodes, currencies] = await Promise.all([
@@ -498,6 +571,10 @@ async function refreshAllData() {
       refreshIdentitiesAndRbac(),
       refreshPredictive(),
       refreshAutomation(),
+      refreshMultisig(),
+      refreshOracleAndInsurance(),
+      refreshAuditHistory(),
+      refreshRoyalties(),
       refreshAegis(),
     ]);
   } catch (err) {
@@ -566,8 +643,23 @@ function setActiveWallet(address, label) {
   setIfEmpty('bridge-sender', address);
   setIfEmpty('rbac-address', address);
   setIfEmpty('auto-source', address);
+  setIfEmpty('msig-funder', address);
+  setIfEmpty('ins-holder', address);
+  setIfEmpty('roy-r1-addr', address);
+  setIfEmpty('roy-dist-payer', address);
   const alt = state.accounts.find((a) => a.address !== address);
-  if (alt) setIfEmpty('auto-target', alt.address);
+  if (alt) {
+    setIfEmpty('auto-target', alt.address);
+    setIfEmpty('msig-prop-dest', alt.address);
+    setIfEmpty('roy-r2-addr', alt.address);
+  }
+  const signersEl = document.getElementById('msig-signers');
+  if (signersEl && !signersEl.value && state.accounts.length >= 2) {
+    signersEl.value = state.accounts
+      .slice(0, 3)
+      .map((a) => a.address)
+      .join('\n');
+  }
   renderActiveAssetBalances();
 }
 
@@ -1905,6 +1997,521 @@ function renderAutomationTable() {
 }
 
 // ---------------------------------------------------------------------------
+// Multi-Signature Vaults, Oracle & Insurance, and Security Audit Renderers
+// ---------------------------------------------------------------------------
+function populateMultisigSignerSelect(selectEl, addresses, keepValue = '') {
+  if (!selectEl) return;
+  selectEl.replaceChildren();
+  for (const addr of addresses) {
+    const acc = state.accounts.find((a) => a.address === addr);
+    const opt = document.createElement('option');
+    opt.value = addr;
+    opt.textContent = acc ? `${acc.user_identity} (${shortAddr(addr, 5)})` : shortAddr(addr, 8);
+    selectEl.appendChild(opt);
+  }
+  if (keepValue && addresses.includes(keepValue)) {
+    selectEl.value = keepValue;
+  }
+}
+
+function renderMultisigView() {
+  const vaultsGrid = document.getElementById('msig-vaults-grid');
+  const propVaultSel = document.getElementById('msig-prop-vault');
+  const propProposerSel = document.getElementById('msig-prop-proposer');
+  const activeSignerSel = document.getElementById('msig-active-signer');
+  const propBody = document.getElementById('msig-proposals-body');
+
+  if (propVaultSel) {
+    const prev = propVaultSel.value;
+    propVaultSel.replaceChildren();
+    for (const v of state.multisigVaults) {
+      const opt = document.createElement('option');
+      opt.value = String(v.id);
+      opt.textContent = `${v.name} · ${formatNum(v.balance, 2)} PI`;
+      propVaultSel.appendChild(opt);
+    }
+    if (prev && state.multisigVaults.some((v) => String(v.id) === prev)) {
+      propVaultSel.value = prev;
+    }
+  }
+
+  const selectedVault =
+    state.multisigVaults.find((v) => String(v.id) === propVaultSel?.value) || state.multisigVaults[0];
+  if (selectedVault) {
+    populateMultisigSignerSelect(propProposerSel, selectedVault.signers, propProposerSel?.value);
+  }
+
+  const allSigners = [
+    ...new Set([
+      ...state.multisigVaults.flatMap((v) => v.signers || []),
+      ...state.accounts.map((a) => a.address),
+    ]),
+  ];
+  populateMultisigSignerSelect(activeSignerSel, allSigners, activeSignerSel?.value || state.activeWalletAddress);
+
+  if (vaultsGrid) {
+    vaultsGrid.replaceChildren();
+    if (state.multisigVaults.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.textContent = 'Belum ada vault multi-sig aktif.';
+      vaultsGrid.appendChild(empty);
+    } else {
+      for (const v of state.multisigVaults) {
+        const card = document.createElement('div');
+        card.className = 'pool-card';
+
+        const head = document.createElement('div');
+        head.className = 'pool-card-head';
+        const title = document.createElement('strong');
+        title.style.color = '#F8FAFC';
+        title.textContent = v.name;
+        const quorum = document.createElement('span');
+        quorum.className = 'pool-apy';
+        quorum.textContent = `${v.threshold}-of-${v.signers.length}`;
+        head.appendChild(title);
+        head.appendChild(quorum);
+        card.appendChild(head);
+
+        const bal = document.createElement('div');
+        bal.className = 'oracle-price';
+        bal.style.fontSize = '1.2rem';
+        bal.textContent = `${formatNum(v.balance, 2)} PI`;
+        card.appendChild(bal);
+
+        const addr = document.createElement('div');
+        addr.className = 'mono text-muted';
+        addr.style.fontSize = '0.72rem';
+        addr.textContent = shortAddr(v.address, 8);
+        card.appendChild(addr);
+
+        const sigNote = document.createElement('div');
+        sigNote.className = 'text-dim';
+        sigNote.style.fontSize = '0.76rem';
+        sigNote.textContent = `${v.signers.length} penandatangan terdaftar`;
+        card.appendChild(sigNote);
+
+        vaultsGrid.appendChild(card);
+      }
+    }
+  }
+
+  if (propBody) {
+    propBody.replaceChildren();
+    if (state.multisigProposals.length === 0) {
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 6;
+      td.className = 'empty-state';
+      td.textContent = 'Belum ada proposal pencairan multi-sig.';
+      tr.appendChild(td);
+      propBody.appendChild(tr);
+      return;
+    }
+
+    for (const p of state.multisigProposals) {
+      const vault = state.multisigVaults.find((v) => v.id === p.vault_id);
+      const reqCount = vault?.threshold ?? 2;
+      const tr = document.createElement('tr');
+
+      const idTd = document.createElement('td');
+      const idMain = document.createElement('div');
+      idMain.style.fontWeight = '600';
+      idMain.textContent = `#${p.id} · ${p.vault_name}`;
+      idTd.appendChild(idMain);
+      tr.appendChild(idTd);
+
+      const dstTd = document.createElement('td');
+      const memoEl = document.createElement('div');
+      memoEl.textContent = p.memo;
+      const addrEl = document.createElement('div');
+      addrEl.className = 'mono text-muted';
+      addrEl.style.fontSize = '0.72rem';
+      addrEl.textContent = `Ke ${shortAddr(p.destination_address, 6)}`;
+      dstTd.appendChild(memoEl);
+      dstTd.appendChild(addrEl);
+      tr.appendChild(dstTd);
+
+      appendCell(tr, `${formatNum(p.amount, 2)} PI`, 'num mono');
+      appendCell(tr, `${p.approvals.length}/${reqCount}`, 'num mono');
+      appendCell(
+        tr,
+        p.status === 'executed' ? 'Dieksekusi' : 'Menunggu',
+        p.status === 'executed' ? 'status-confirmed' : 'status-pending'
+      );
+
+      const actTd = document.createElement('td');
+      if (p.status === 'pending') {
+        const signBtn = document.createElement('button');
+        signBtn.type = 'button';
+        signBtn.className = 'btn btn-primary btn-sm';
+        signBtn.textContent = 'Setujui';
+        signBtn.addEventListener('click', async () => {
+          const signer = document.getElementById('msig-active-signer')?.value || state.activeWalletAddress;
+          try {
+            const res = await apiFetch(`/api/multisig/proposals/${p.id}/sign`, {
+              method: 'POST',
+              body: JSON.stringify({ signer_address: signer }),
+            });
+            toast(res.message);
+            await refreshAllData();
+          } catch (err) {
+            toast(err.message, 'err');
+          }
+        });
+        actTd.appendChild(signBtn);
+      } else {
+        const span = document.createElement('span');
+        span.className = 'text-dim mono';
+        span.style.fontSize = '0.75rem';
+        span.textContent = p.tx_hash ? `${p.tx_hash.slice(0, 10)}...` : 'Selesai';
+        actTd.appendChild(span);
+      }
+      tr.appendChild(actTd);
+      propBody.appendChild(tr);
+    }
+  }
+}
+
+function renderOracleFeeds() {
+  const grid = document.getElementById('oracle-feeds-grid');
+  if (!grid) return;
+  grid.replaceChildren();
+  const ns = 'http://www.w3.org/2000/svg';
+
+  for (const feed of state.oracleFeeds) {
+    const card = document.createElement('div');
+    card.className = 'oracle-card';
+
+    const head = document.createElement('div');
+    head.style.display = 'flex';
+    head.style.justifyContent = 'space-between';
+    head.style.alignItems = 'center';
+    const pairEl = document.createElement('span');
+    pairEl.className = 'mono';
+    pairEl.style.fontSize = '0.82rem';
+    pairEl.style.color = '#94A3B8';
+    pairEl.textContent = feed.pair;
+    const chgEl = document.createElement('span');
+    chgEl.className = `mono ${feed.change_pct >= 0 ? 'state-text-ok' : 'state-text-err'}`;
+    chgEl.style.fontSize = '0.78rem';
+    chgEl.textContent = `${feed.change_pct >= 0 ? '+' : ''}${feed.change_pct}%`;
+    head.appendChild(pairEl);
+    head.appendChild(chgEl);
+    card.appendChild(head);
+
+    const priceEl = document.createElement('div');
+    priceEl.className = 'oracle-price';
+    priceEl.textContent = `$${formatNum(feed.median_price, feed.median_price > 100 ? 2 : 4)}`;
+    card.appendChild(priceEl);
+
+    // Sparkline SVG
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 180 36');
+    svg.setAttribute('class', 'oracle-spark');
+    const hist = feed.history || [];
+    if (hist.length > 1) {
+      const min = Math.min(...hist);
+      const max = Math.max(...hist);
+      const range = max - min || 1;
+      const pts = hist.map((val, i) => {
+        const x = (i / (hist.length - 1)) * 180;
+        const y = 32 - ((val - min) / range) * 26;
+        return `${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
+      });
+      const path = document.createElementNS(ns, 'path');
+      path.setAttribute('d', pts.join(' '));
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', feed.change_pct >= 0 ? '#10B981' : '#F43F5E');
+      path.setAttribute('stroke-width', '2');
+      svg.appendChild(path);
+    }
+    card.appendChild(svg);
+
+    const foot = document.createElement('div');
+    foot.className = 'text-dim mono';
+    foot.style.fontSize = '0.7rem';
+    foot.textContent = `Median ${feed.reporters.length} node oracle`;
+    card.appendChild(foot);
+
+    grid.appendChild(card);
+  }
+}
+
+function renderInsuranceTable() {
+  const body = document.getElementById('insurance-table-body');
+  if (!body) return;
+  body.replaceChildren();
+
+  if (state.insurancePolicies.length === 0) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 5;
+    td.className = 'empty-state';
+    td.textContent = 'Belum ada polis asuransi parametrik terdaftar.';
+    tr.appendChild(td);
+    body.appendChild(tr);
+    return;
+  }
+
+  for (const p of state.insurancePolicies) {
+    const tr = document.createElement('tr');
+    const nameTd = document.createElement('td');
+    const title = document.createElement('div');
+    title.style.fontWeight = '600';
+    title.textContent = p.name;
+    const holder = document.createElement('div');
+    holder.className = 'mono text-muted';
+    holder.style.fontSize = '0.72rem';
+    holder.textContent = shortAddr(p.holder_address, 6);
+    nameTd.appendChild(title);
+    nameTd.appendChild(holder);
+    tr.appendChild(nameTd);
+
+    appendCell(
+      tr,
+      `${p.pair} ${p.condition === 'below' ? '<' : '>'} $${formatNum(p.trigger_price, 2)}`,
+      'mono'
+    );
+    appendCell(tr, `${formatNum(p.premium, 2)} PI`, 'num mono');
+    appendCell(tr, `${formatNum(p.payout, 2)} PI`, 'num mono');
+    appendCell(
+      tr,
+      p.status === 'paid_out' ? `Dibayar @ $${formatNum(p.triggered_price || 0, 2)}` : 'Aktif',
+      p.status === 'paid_out' ? 'status-confirmed' : 'status-pending'
+    );
+    body.appendChild(tr);
+  }
+}
+
+function renderAuditView() {
+  const r = state.lastAudit;
+  if (!r) return;
+  const setText = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(val);
+  };
+  setText('audit-score', r.score);
+  setText('audit-status-text', `Status: ${r.status}`);
+  setText('audit-passed', r.passed_checks);
+  setText('audit-total', `/ ${r.total_checks}`);
+  setText('audit-blocks', r.blocks_audited);
+  setText('audit-txs', `${r.transactions_audited} tx`);
+  setText('audit-merkle', `${r.merkle_root.slice(0, 16)}...`);
+
+  const list = document.getElementById('audit-checks-list');
+  if (list) {
+    list.replaceChildren();
+    for (const c of r.checks || []) {
+      const row = document.createElement('div');
+      row.className = 'audit-check-row';
+      const left = document.createElement('div');
+      const title = document.createElement('div');
+      title.style.fontWeight = '600';
+      title.style.color = '#F1F5F9';
+      title.textContent = c.name;
+      const detail = document.createElement('div');
+      detail.className = 'text-muted';
+      detail.style.fontSize = '0.82rem';
+      detail.textContent = c.detail;
+      left.appendChild(title);
+      left.appendChild(detail);
+
+      const status = document.createElement('span');
+      status.className = `mono ${c.passed ? 'status-confirmed' : 'status-err'}`;
+      status.style.fontSize = '0.8rem';
+      status.style.whiteSpace = 'nowrap';
+      status.textContent = c.passed ? 'LULUS' : 'GAGAL';
+
+      row.appendChild(left);
+      row.appendChild(status);
+      list.appendChild(row);
+    }
+  }
+  renderAuditHistory();
+}
+
+function renderAuditHistory() {
+  const body = document.getElementById('audit-history-body');
+  if (!body) return;
+  body.replaceChildren();
+
+  if (state.auditHistory.length === 0) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 4;
+    td.className = 'empty-state';
+    td.textContent = 'Belum ada riwayat audit. Klik Jalankan Audit Penuh.';
+    tr.appendChild(td);
+    body.appendChild(tr);
+    return;
+  }
+
+  for (const h of state.auditHistory) {
+    const tr = document.createElement('tr');
+    appendCell(tr, formatTime(h.timestamp), 'mono');
+    appendCell(tr, String(h.score), 'num mono');
+    appendCell(tr, h.status, h.score === 100 ? 'status-confirmed' : 'status-pending');
+    appendCell(tr, `${h.passed_checks}/${h.total_checks}`, 'num mono');
+    body.appendChild(tr);
+  }
+}
+
+function renderRoyaltiesView() {
+  const grid = document.getElementById('royalty-contracts-grid');
+  const sel = document.getElementById('roy-dist-contract');
+  const body = document.getElementById('royalty-dist-body');
+
+  if (sel) {
+    const prev = sel.value;
+    sel.replaceChildren();
+    for (const c of state.royaltyContracts) {
+      const opt = document.createElement('option');
+      opt.value = String(c.id);
+      opt.textContent = `${c.name} (${c.recipients.length} penerima)`;
+      sel.appendChild(opt);
+    }
+    if (prev && state.royaltyContracts.some((c) => String(c.id) === prev)) {
+      sel.value = prev;
+    }
+  }
+
+  if (grid) {
+    grid.replaceChildren();
+    if (state.royaltyContracts.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.textContent = 'Belum ada kontrak royalti aktif.';
+      grid.appendChild(empty);
+    } else {
+      for (const c of state.royaltyContracts) {
+        const card = document.createElement('div');
+        card.className = 'pool-card';
+
+        const head = document.createElement('div');
+        head.className = 'pool-card-head';
+        const title = document.createElement('strong');
+        title.style.color = '#F8FAFC';
+        title.textContent = c.name;
+        const tot = document.createElement('span');
+        tot.className = 'pool-apy';
+        tot.textContent = `${formatNum(c.total_distributed, 2)} PI`;
+        head.appendChild(title);
+        head.appendChild(tot);
+        card.appendChild(head);
+
+        for (const r of c.recipients || []) {
+          const line = document.createElement('div');
+          line.className = 'mono text-muted';
+          line.style.fontSize = '0.76rem';
+          line.textContent = `${r.share_pct}% · ${r.label} (${shortAddr(r.address, 4)})`;
+          card.appendChild(line);
+        }
+        grid.appendChild(card);
+      }
+    }
+  }
+
+  if (body) {
+    body.replaceChildren();
+    if (state.royaltyDistributions.length === 0) {
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 4;
+      td.className = 'empty-state';
+      td.textContent = 'Belum ada distribusi pendapatan yang dijalankan.';
+      tr.appendChild(td);
+      body.appendChild(tr);
+      return;
+    }
+
+    for (const d of state.royaltyDistributions) {
+      const tr = document.createElement('tr');
+      appendCell(tr, formatTime(d.timestamp), 'mono');
+      appendCell(tr, d.contract_name);
+      appendCell(
+        tr,
+        (d.payouts || []).map((p) => `${p.label}: ${formatNum(p.amount, 2)} PI`).join(' · '),
+        'mono text-muted'
+      );
+      appendCell(tr, `${formatNum(d.total_amount, 2)} PI`, 'num mono');
+      body.appendChild(tr);
+    }
+  }
+}
+
+function renderBenchmarkView(res) {
+  if (!res) return;
+  const setText = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(val);
+  };
+  setText('bench-ops', formatNum(res.ops_per_sec, 0));
+  setText('bench-total', `Total durasi: ${res.total_ms} ms (${res.iterations} iterasi)`);
+  setText('bench-p50', res.p50_ms.toFixed(4));
+  setText('bench-p95', `${res.p95_ms.toFixed(3)}ms`);
+  setText('bench-p99', `p99 ${res.p99_ms.toFixed(3)}ms`);
+  setText('bench-heap', `${res.heap_mb} MB`);
+  setText('bench-rss', `RSS ${res.rss_mb} MB`);
+
+  const svg = document.getElementById('bench-chart-svg');
+  if (!svg) return;
+  const ns = 'http://www.w3.org/2000/svg';
+  svg.replaceChildren();
+
+  const buckets = res.histogram || [];
+  if (buckets.length === 0) return;
+
+  const width = 680;
+  const height = 220;
+  const pad = { top: 20, right: 20, bottom: 38, left: 46 };
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+
+  const maxCount = Math.max(1, ...buckets.map((b) => b.count));
+  const innerW = width - pad.left - pad.right;
+  const innerH = height - pad.top - pad.bottom;
+  const slotW = innerW / buckets.length;
+  const barW = Math.max(18, slotW * 0.62);
+
+  buckets.forEach((b, idx) => {
+    const cx = pad.left + idx * slotW + slotW / 2;
+    const barH = Math.max(2, (b.count / maxCount) * innerH);
+    const barY = pad.top + innerH - barH;
+
+    const rect = document.createElementNS(ns, 'rect');
+    rect.setAttribute('x', String(cx - barW / 2));
+    rect.setAttribute('y', String(barY));
+    rect.setAttribute('width', String(barW));
+    rect.setAttribute('height', String(barH));
+    rect.setAttribute('rx', '4');
+    rect.setAttribute('fill', 'rgba(34,211,238,0.45)');
+    rect.setAttribute('stroke', '#22D3EE');
+    rect.setAttribute('stroke-width', '1');
+    svg.appendChild(rect);
+
+    const valLbl = document.createElementNS(ns, 'text');
+    valLbl.setAttribute('x', String(cx));
+    valLbl.setAttribute('y', String(barY - 5));
+    valLbl.setAttribute('text-anchor', 'middle');
+    valLbl.setAttribute('fill', '#E2E8F0');
+    valLbl.setAttribute('font-size', '10');
+    valLbl.setAttribute('font-family', 'JetBrains Mono, monospace');
+    valLbl.textContent = String(b.count);
+    svg.appendChild(valLbl);
+
+    const xLbl = document.createElementNS(ns, 'text');
+    xLbl.setAttribute('x', String(cx));
+    xLbl.setAttribute('y', String(height - 14));
+    xLbl.setAttribute('text-anchor', 'middle');
+    xLbl.setAttribute('fill', '#94A3B8');
+    xLbl.setAttribute('font-size', '9.5');
+    xLbl.setAttribute('font-family', 'JetBrains Mono, monospace');
+    xLbl.textContent = b.label;
+    svg.appendChild(xLbl);
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Interactive SVG Block Throughput Chart with Crosshair Tooltip
 // ---------------------------------------------------------------------------
 function renderBlockChart() {
@@ -2090,7 +2697,21 @@ const COMMANDS = [
   { label: 'Buka Laboratorium Kriptografi', hint: 'Navigasi', run: () => switchView('kriptografi') },
   { label: 'Buka Analitik Prediktif (OLS & Gini)', hint: 'Navigasi', run: () => switchView('analitik') },
   { label: 'Buka Otomasi Perbankan Otonom', hint: 'Navigasi', run: () => switchView('otomasi') },
+  { label: 'Buka Vault Multi-Signature (M-of-N)', hint: 'Navigasi', run: () => switchView('multisig') },
+  { label: 'Buka Oracle Harga & Asuransi Parametrik', hint: 'Navigasi', run: () => switchView('oracle') },
+  { label: 'Buka Royalti & Bagi Hasil Otomatis', hint: 'Navigasi', run: () => switchView('royalti') },
   { label: 'Buka Laboratorium Kuantum & ZKP', hint: 'Navigasi', run: () => switchView('kuantum') },
+  { label: 'Buka Audit Keamanan Rantai', hint: 'Navigasi', run: () => switchView('audit') },
+  { label: 'Buka Uji Beban & Kinerja', hint: 'Navigasi', run: () => switchView('beban') },
+  {
+    label: 'Lupa Kata Sandi / Reset Akses',
+    hint: 'Aksi',
+    run: () => {
+      switchView('dompet');
+      document.querySelector('[data-auth-tab="reset"]')?.click();
+      document.getElementById('forgot-identifier')?.focus();
+    },
+  },
   { label: 'Buka Skalabilitas & Cache AegisPi', hint: 'Navigasi', run: () => switchView('aegispi') },
   {
     label: 'Buat Akun Stellar Baru (G...)',
@@ -2887,6 +3508,103 @@ document.addEventListener('DOMContentLoaded', () => {
       toast(`Sesi aktif untuk ${data.user.username}.`);
     } catch (err) {
       showInline('login-msg', err.message, true);
+    }
+  });
+
+  // Forgot / Reset / Change Password handlers
+  const switchAuthTab = (tabName) => {
+    const targetBtn = document.querySelector(`[data-auth-tab="${tabName}"]`);
+    if (targetBtn) targetBtn.click();
+  };
+
+  document.getElementById('forgot-pw-link')?.addEventListener('click', () => {
+    const loginId = document.getElementById('login-identifier')?.value.trim();
+    const forgotInput = document.getElementById('forgot-identifier');
+    if (loginId && forgotInput) forgotInput.value = loginId;
+    switchAuthTab('reset');
+    forgotInput?.focus();
+  });
+
+  document.getElementById('back-to-login-btn')?.addEventListener('click', () => {
+    switchAuthTab('login');
+    document.getElementById('login-identifier')?.focus();
+  });
+
+  document.getElementById('forgot-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const identifier = document.getElementById('forgot-identifier').value.trim();
+    try {
+      const res = await apiFetch('/api/auth/forgot-password', {
+        method: 'POST',
+        body: JSON.stringify({ identifier }),
+      });
+      if (res.preview_mode && res.recovery_code_preview) {
+        document.getElementById('reset-code').value = res.recovery_code_preview;
+        showInline('forgot-msg', `${res.message} Kode pratinjau: ${res.recovery_code_preview}`);
+      } else {
+        showInline('forgot-msg', res.message);
+      }
+      toast('Permintaan pemulihan sandi diproses.');
+    } catch (err) {
+      showInline('forgot-msg', err.message, true);
+    }
+  });
+
+  document.getElementById('reset-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const identifier = document.getElementById('forgot-identifier').value.trim();
+    const resetCode = document.getElementById('reset-code').value.trim();
+    const newPassword = document.getElementById('reset-new-password').value;
+    const confirmPassword = document.getElementById('reset-confirm-password').value;
+
+    if (!identifier) {
+      showInline('reset-msg', 'Isi username atau email pada langkah pertama terlebih dahulu.', true);
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      showInline('reset-msg', 'Konfirmasi kata sandi baru tidak cocok.', true);
+      return;
+    }
+    try {
+      const res = await apiFetch('/api/auth/reset-password', {
+        method: 'POST',
+        body: JSON.stringify({
+          identifier,
+          reset_code: resetCode,
+          new_password: newPassword,
+        }),
+      });
+      clearSession();
+      updateAuthUI();
+      document.getElementById('reset-form').reset();
+      document.getElementById('login-identifier').value = identifier;
+      showInline('login-msg', res.message);
+      showInline('reset-msg', res.message);
+      toast('Kata sandi berhasil direset. Silakan masuk.');
+      switchAuthTab('login');
+    } catch (err) {
+      showInline('reset-msg', err.message, true);
+    }
+  });
+
+  document.getElementById('change-password-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch('/api/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({
+          current_password: document.getElementById('cp-current').value,
+          new_password: document.getElementById('cp-new').value,
+        }),
+      });
+      if (res.access_token) {
+        setSession(res.access_token, getStoredUser() || {});
+      }
+      document.getElementById('change-password-form').reset();
+      showInline('cp-msg', res.message);
+      toast('Kata sandi berhasil diperbarui.');
+    } catch (err) {
+      showInline('cp-msg', err.message, true);
     }
   });
 
@@ -3692,6 +4410,243 @@ document.addEventListener('DOMContentLoaded', () => {
   // Quantum & Zero-Knowledge Lab — CSPRNG Entropy
   document.getElementById('gen-entropy-btn')?.addEventListener('click', fetchEntropy);
   fetchEntropy();
+
+  // Multi-Signature Vaults
+  document.getElementById('msig-prop-vault')?.addEventListener('change', () => {
+    const vaultId = document.getElementById('msig-prop-vault')?.value;
+    const vault = state.multisigVaults.find((v) => String(v.id) === vaultId);
+    if (vault) {
+      populateMultisigSignerSelect(document.getElementById('msig-prop-proposer'), vault.signers);
+    }
+  });
+
+  document.getElementById('msig-vault-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const vault = await apiFetch('/api/multisig/vaults', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: document.getElementById('msig-name').value.trim(),
+          threshold: Number(document.getElementById('msig-threshold').value),
+          signers: document.getElementById('msig-signers').value,
+          initial_deposit: Number(document.getElementById('msig-deposit').value) || 0,
+          funder_address: document.getElementById('msig-funder').value.trim(),
+        }),
+      });
+      showInline('msig-vault-msg', `Vault "${vault.name}" (${vault.threshold}-of-${vault.signers.length}) berhasil dibuat.`);
+      toast(`Vault multi-sig "${vault.name}" aktif.`);
+      document.getElementById('msig-name').value = '';
+      await refreshAllData();
+    } catch (err) {
+      showInline('msig-vault-msg', err.message, true);
+    }
+  });
+
+  document.getElementById('msig-prop-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch('/api/multisig/proposals', {
+        method: 'POST',
+        body: JSON.stringify({
+          vault_id: Number(document.getElementById('msig-prop-vault').value),
+          proposer_address: document.getElementById('msig-prop-proposer').value,
+          destination_address: document.getElementById('msig-prop-dest').value.trim(),
+          amount: Number(document.getElementById('msig-prop-amount').value),
+          memo: document.getElementById('msig-prop-memo').value.trim(),
+        }),
+      });
+      showInline('msig-prop-msg', res.message);
+      toast(res.message);
+      await refreshAllData();
+    } catch (err) {
+      showInline('msig-prop-msg', err.message, true);
+    }
+  });
+
+  // Oracle Feeds & Parametric Insurance
+  document.getElementById('oracle-tick-btn')?.addEventListener('click', async () => {
+    try {
+      const res = await apiFetch('/api/oracle/tick', { method: 'POST', body: JSON.stringify({}) });
+      toast(res.message);
+      await refreshOracleAndInsurance();
+    } catch (err) {
+      toast(err.message, 'err');
+    }
+  });
+
+  document.getElementById('oracle-shock-btn')?.addEventListener('click', async () => {
+    try {
+      const res = await apiFetch('/api/oracle/tick', {
+        method: 'POST',
+        body: JSON.stringify({ pair: 'PI/USD', shock_pct: -15 }),
+      });
+      toast(res.message);
+      await refreshOracleAndInsurance();
+    } catch (err) {
+      toast(err.message, 'err');
+    }
+  });
+
+  document.getElementById('insurance-eval-btn')?.addEventListener('click', async () => {
+    try {
+      const res = await apiFetch('/api/insurance/evaluate', { method: 'POST' });
+      toast(res.message);
+      showInline('ins-msg', res.message, false);
+      await refreshAllData();
+    } catch (err) {
+      toast(err.message, 'err');
+    }
+  });
+
+  document.getElementById('oracle-report-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch('/api/oracle/report', {
+        method: 'POST',
+        body: JSON.stringify({
+          pair: document.getElementById('oracle-pair').value,
+          node: document.getElementById('oracle-node').value,
+          price: Number(document.getElementById('oracle-price').value),
+        }),
+      });
+      showInline('oracle-msg', res.message);
+      toast(res.message);
+      await refreshOracleAndInsurance();
+    } catch (err) {
+      showInline('oracle-msg', err.message, true);
+    }
+  });
+
+  document.getElementById('insurance-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch('/api/insurance/policies', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: document.getElementById('ins-name').value.trim(),
+          pair: document.getElementById('ins-pair').value,
+          condition: document.getElementById('ins-condition').value,
+          trigger_price: Number(document.getElementById('ins-trigger').value),
+          holder_address: document.getElementById('ins-holder').value.trim(),
+          premium: Number(document.getElementById('ins-premium').value),
+          payout: Number(document.getElementById('ins-payout').value),
+        }),
+      });
+      showInline('ins-msg', res.message);
+      toast(res.message);
+      document.getElementById('ins-name').value = '';
+      await refreshAllData();
+    } catch (err) {
+      showInline('ins-msg', err.message, true);
+    }
+  });
+
+  // Cryptographic Chain Security Auditor
+  document.getElementById('audit-run-btn')?.addEventListener('click', async () => {
+    await runSecurityAudit();
+    toast('Audit keamanan kriptografis penuh selesai.');
+  });
+
+  document.getElementById('audit-tamper-btn')?.addEventListener('click', async () => {
+    try {
+      const res = await apiFetch('/api/audit/tamper-demo', { method: 'POST' });
+      showInline('audit-tamper-msg', res.message, res.detected);
+      toast(res.message);
+    } catch (err) {
+      showInline('audit-tamper-msg', err.message, true);
+    }
+  });
+
+  document.getElementById('audit-download-btn')?.addEventListener('click', async () => {
+    try {
+      const response = await fetch('/api/audit/report');
+      if (!response.ok) throw new Error('Gagal mengunduh laporan audit.');
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'pinexus-security-audit.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast('Laporan audit JSON berhasil diunduh.');
+    } catch (err) {
+      toast(err.message, 'err');
+    }
+  });
+
+  // Royalty & Revenue Split Contracts
+  document.getElementById('royalty-create-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const contract = await apiFetch('/api/royalties', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: document.getElementById('roy-name').value.trim(),
+          recipients: [
+            {
+              address: document.getElementById('roy-r1-addr').value.trim(),
+              share_pct: Number(document.getElementById('roy-r1-pct').value),
+            },
+            {
+              address: document.getElementById('roy-r2-addr').value.trim(),
+              share_pct: Number(document.getElementById('roy-r2-pct').value),
+            },
+          ],
+        }),
+      });
+      showInline('roy-create-msg', `Kontrak "${contract.name}" berhasil disimpan.`);
+      toast(`Kontrak royalti "${contract.name}" aktif.`);
+      document.getElementById('roy-name').value = '';
+      await refreshRoyalties();
+    } catch (err) {
+      showInline('roy-create-msg', err.message, true);
+    }
+  });
+
+  document.getElementById('royalty-dist-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = Number(document.getElementById('roy-dist-contract').value);
+    try {
+      const res = await apiFetch(`/api/royalties/${id}/distribute`, {
+        method: 'POST',
+        body: JSON.stringify({
+          payer_address: document.getElementById('roy-dist-payer').value.trim(),
+          amount: Number(document.getElementById('roy-dist-amount').value),
+          memo: document.getElementById('roy-dist-memo').value.trim(),
+        }),
+      });
+      showInline('roy-dist-msg', res.message);
+      toast(res.message);
+      await refreshAllData();
+    } catch (err) {
+      showInline('roy-dist-msg', err.message, true);
+    }
+  });
+
+  // Performance Stress Benchmark Simulator
+  document.getElementById('bench-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('bench-run-btn');
+    if (btn) btn.disabled = true;
+    try {
+      const res = await apiFetch('/api/benchmark/run', {
+        method: 'POST',
+        body: JSON.stringify({
+          operation: document.getElementById('bench-op').value,
+          iterations: Number(document.getElementById('bench-iter').value) || 400,
+        }),
+      });
+      state.lastBench = res;
+      renderBenchmarkView(res);
+      toast(`Benchmark ${res.operation} selesai: ${formatNum(res.ops_per_sec, 0)} ops/dtk.`);
+    } catch (err) {
+      toast(err.message, 'err');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
 
   // Modals & Command Palette
   document.getElementById('detail-close')?.addEventListener('click', () => {

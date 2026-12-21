@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=5">
-  <script src="app.js?v=5" defer></script>
+  <link rel="stylesheet" href="styles.css?v=7">
+  <script src="app.js?v=7" defer></script>
 </head>
 <body>
   <canvas id="galaxy-canvas" aria-hidden="true"></canvas>
@@ -99,6 +99,18 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
             <span class="sidebar-label">Otomasi Otonom</span>
           </button>
+          <button type="button" class="sidebar-item" data-nav="multisig" title="Vault Multi-Signature M-of-N">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l7 4v6c0 5-3.5 9.5-7 10-3.5-.5-7-5-7-10V6l7-4z"/><path d="M9 12l2 2 4-4"/></svg>
+            <span class="sidebar-label">Vault Multi-Sig</span>
+          </button>
+          <button type="button" class="sidebar-item" data-nav="oracle" title="Oracle Harga & Asuransi Parametrik">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2.5"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49M7.76 16.24a6 6 0 0 1 0-8.49M19.07 4.93a10 10 0 0 1 0 14.14M4.93 19.07a10 10 0 0 1 0-14.14"/></svg>
+            <span class="sidebar-label">Oracle &amp; Asuransi</span>
+          </button>
+          <button type="button" class="sidebar-item" data-nav="royalti" title="Royalti & Bagi Hasil Otomatis">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+            <span class="sidebar-label">Royalti &amp; Split</span>
+          </button>
         </div>
 
         <div class="sidebar-group">
@@ -114,6 +126,14 @@
           <button type="button" class="sidebar-item" data-nav="kuantum" title="Lab Kuantum & ZKP">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2.5"/><ellipse cx="12" cy="12" rx="9" ry="3.8"/><ellipse cx="12" cy="12" rx="9" ry="3.8" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="9" ry="3.8" transform="rotate(120 12 12)"/></svg>
             <span class="sidebar-label">Lab Kuantum &amp; ZKP</span>
+          </button>
+          <button type="button" class="sidebar-item" data-nav="audit" title="Audit Keamanan Rantai">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg>
+            <span class="sidebar-label">Audit Keamanan</span>
+          </button>
+          <button type="button" class="sidebar-item" data-nav="beban" title="Simulator Beban & Kinerja">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
+            <span class="sidebar-label">Uji Beban &amp; Kinerja</span>
           </button>
           <button type="button" class="sidebar-item" data-nav="aegispi" title="Skalabilitas AegisPi">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="1"/><rect x="3" y="14" width="18" height="6" rx="1"/><path d="M7 7h.01M7 17h.01"/></svg>
@@ -494,6 +514,7 @@
               <div class="segmented" style="margin-bottom:14px;">
                 <button type="button" class="seg-btn active" data-auth-tab="register">Daftar</button>
                 <button type="button" class="seg-btn" data-auth-tab="login">Masuk</button>
+                <button type="button" class="seg-btn" data-auth-tab="reset">Lupa Sandi</button>
                 <button type="button" class="seg-btn" data-auth-tab="profile">Profil</button>
               </div>
 
@@ -526,9 +547,47 @@
                     <label for="login-password">Kata Sandi</label>
                     <input type="password" id="login-password" required>
                   </div>
-                  <button type="submit" class="btn btn-secondary">Masuk</button>
+                  <div class="toolbar-row" style="margin-bottom:0;">
+                    <button type="submit" class="btn btn-primary">Masuk</button>
+                    <button type="button" class="btn btn-ghost btn-sm" id="forgot-pw-link">Lupa kata sandi?</button>
+                  </div>
                 </form>
                 <div id="login-msg" class="inline-msg" hidden></div>
+              </div>
+
+              <div class="tab-pane" data-auth-pane="reset">
+                <form id="forgot-form" class="form-grid">
+                  <div class="field">
+                    <label for="forgot-identifier">Username atau Email Akun</label>
+                    <input type="text" id="forgot-identifier" placeholder="contoh: nama@domain.com" required>
+                  </div>
+                  <div class="toolbar-group">
+                    <button type="submit" class="btn btn-secondary btn-sm">Minta Kode Pemulihan (6 Digit)</button>
+                    <button type="button" class="btn btn-ghost btn-sm" id="back-to-login-btn">Kembali ke Masuk</button>
+                  </div>
+                </form>
+                <div id="forgot-msg" class="inline-msg" hidden></div>
+
+                <hr class="divider" style="margin:16px 0;">
+
+                <form id="reset-form" class="form-grid">
+                  <div class="field">
+                    <label for="reset-code">Kode Pemulihan 6-Digit</label>
+                    <input type="text" id="reset-code" class="mono" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="123456" required>
+                  </div>
+                  <div class="form-row-2">
+                    <div class="field">
+                      <label for="reset-new-password">Sandi Baru (min. 8)</label>
+                      <input type="password" id="reset-new-password" minlength="8" required>
+                    </div>
+                    <div class="field">
+                      <label for="reset-confirm-password">Ulangi Sandi Baru</label>
+                      <input type="password" id="reset-confirm-password" minlength="8" required>
+                    </div>
+                  </div>
+                  <button type="submit" class="btn btn-primary btn-sm">Atur Ulang Kata Sandi</button>
+                </form>
+                <div id="reset-msg" class="inline-msg" hidden></div>
               </div>
 
               <div class="tab-pane" data-auth-pane="profile">
@@ -543,6 +602,21 @@
                   </div>
                 </form>
                 <div id="profile-msg" class="inline-msg" hidden></div>
+
+                <hr class="divider" style="margin:16px 0;">
+
+                <form id="change-password-form" class="form-grid">
+                  <div class="field">
+                    <label for="cp-current">Kata Sandi Saat Ini</label>
+                    <input type="password" id="cp-current" required>
+                  </div>
+                  <div class="field">
+                    <label for="cp-new">Kata Sandi Baru (min. 8 karakter)</label>
+                    <input type="password" id="cp-new" minlength="8" required>
+                  </div>
+                  <button type="submit" class="btn btn-secondary btn-sm">Ubah Kata Sandi</button>
+                </form>
+                <div id="cp-msg" class="inline-msg" hidden></div>
               </div>
             </div>
           </div>
@@ -1743,6 +1817,473 @@
                   <div class="byte-item-val" id="entropy-b64">-</div>
                 </div>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW: VAULT MULTI-SIGNATURE (M-of-N Threshold Custody)
+        ================================================================ -->
+        <section class="view" id="view-multisig" data-view="multisig">
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">Porting Multi-Signature Treasury Custody</p>
+              <h1 class="section-title">Vault Multi-Signature (M-of-N)</h1>
+              <p class="section-desc">
+                Kelola kas bersama berkeamanan tinggi yang memerlukan persetujuan minimal M dari N penandatangan Stellar SCP sebelum pencairan dieksekusi ke buku besar.
+              </p>
+            </div>
+          </div>
+
+          <div class="wallet-actions-grid" style="margin-top:0;">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Buat Vault Multi-Sig Baru</h2>
+              <form id="msig-vault-form" class="form-grid" style="margin-top:14px;">
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="msig-name">Nama Vault</label>
+                    <input type="text" id="msig-name" placeholder="contoh: Kas Cadangan Orion" required>
+                  </div>
+                  <div class="field">
+                    <label for="msig-threshold">Ambang Tanda Tangan (M)</label>
+                    <input type="number" id="msig-threshold" min="1" max="10" value="2" required>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="msig-signers">Daftar Penandatangan (pisahkan baris baru, format G...)</label>
+                  <textarea id="msig-signers" class="mono" rows="3" placeholder="G...\nG..." required></textarea>
+                </div>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="msig-deposit">Setoran Awal (PI)</label>
+                    <input type="number" id="msig-deposit" min="0" step="0.01" value="100">
+                  </div>
+                  <div class="field">
+                    <label for="msig-funder">Akun Penyetor (G...)</label>
+                    <input type="text" id="msig-funder" class="mono" placeholder="G...">
+                  </div>
+                </div>
+                <button type="submit" class="btn btn-primary">Buat Vault Multi-Sig</button>
+              </form>
+              <div id="msig-vault-msg" class="inline-msg" hidden></div>
+            </div>
+
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Ajukan Proposal Pencairan</h2>
+              <form id="msig-prop-form" class="form-grid" style="margin-top:14px;">
+                <div class="field">
+                  <label for="msig-prop-vault">Pilih Vault</label>
+                  <select id="msig-prop-vault"></select>
+                </div>
+                <div class="field">
+                  <label for="msig-prop-proposer">Penandatangan Pengusul (G...)</label>
+                  <select id="msig-prop-proposer"></select>
+                </div>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="msig-prop-dest">Alamat Tujuan (G...)</label>
+                    <input type="text" id="msig-prop-dest" class="mono" placeholder="G..." required>
+                  </div>
+                  <div class="field">
+                    <label for="msig-prop-amount">Nominal (PI)</label>
+                    <input type="number" id="msig-prop-amount" min="0.01" step="0.01" value="50" required>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="msig-prop-memo">Memo Pencairan</label>
+                  <input type="text" id="msig-prop-memo" placeholder="contoh: Pembiayaan node validator Q2">
+                </div>
+                <button type="submit" class="btn btn-secondary">Ajukan Proposal Multi-Sig</button>
+              </form>
+              <div id="msig-prop-msg" class="inline-msg" hidden></div>
+            </div>
+          </div>
+
+          <div class="section-block panel">
+            <h2 class="section-title" style="font-size:1.15rem; margin-bottom:12px;">Daftar Vault Aktif</h2>
+            <div class="pool-grid" id="msig-vaults-grid"></div>
+          </div>
+
+          <div class="section-block panel">
+            <div class="toolbar-row">
+              <h2 class="section-title" style="font-size:1.15rem; margin:0;">Antrean Persetujuan Proposal</h2>
+              <div class="toolbar-group">
+                <label for="msig-active-signer" class="text-muted" style="font-size:0.8rem;">Tanda tangani sebagai:</label>
+                <select id="msig-active-signer" class="mono" style="width:auto; min-width:220px;"></select>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>ID / Vault</th>
+                    <th>Tujuan &amp; Memo</th>
+                    <th class="num">Nominal</th>
+                    <th class="num">Persetujuan</th>
+                    <th>Status</th>
+                    <th>Tindakan</th>
+                  </tr>
+                </thead>
+                <tbody id="msig-proposals-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW: ORACLE HARGA & ASURANSI PARAMETRIK
+        ================================================================ -->
+        <section class="view" id="view-oracle" data-view="oracle">
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">Porting Oracle Integration &amp; Insurance Contract</p>
+              <h1 class="section-title">Oracle Harga &amp; Asuransi Parametrik</h1>
+              <p class="section-desc">
+                Agregasi median dari beberapa node reporter oracle independen yang terhubung langsung ke pemicu klaim otomatis polis asuransi parametrik di buku besar PI.
+              </p>
+            </div>
+            <div class="toolbar-group">
+              <button type="button" class="btn btn-secondary" id="oracle-tick-btn">Perbarui Tick Pasar</button>
+              <button type="button" class="btn btn-danger" id="oracle-shock-btn">Simulasi -15% PI/USD</button>
+              <button type="button" class="btn btn-primary" id="insurance-eval-btn">Evaluasi Klaim Polis</button>
+            </div>
+          </div>
+
+          <div class="oracle-grid" id="oracle-feeds-grid"></div>
+
+          <div class="wallet-actions-grid" style="margin-top:0;">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Kirim Laporan Node Oracle</h2>
+              <form id="oracle-report-form" class="form-grid" style="margin-top:14px;">
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="oracle-pair">Pasangan Aset</label>
+                    <select id="oracle-pair">
+                      <option value="PI/USD">PI/USD</option>
+                      <option value="ETH/USD">ETH/USD</option>
+                      <option value="BTC/USD">BTC/USD</option>
+                      <option value="SOL/USD">SOL/USD</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="oracle-node">Node Reporter</label>
+                    <select id="oracle-node">
+                      <option value="Node Meridian">Node Meridian</option>
+                      <option value="Node Aegis">Node Aegis</option>
+                      <option value="Node Vanguard">Node Vanguard</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="oracle-price">Harga Baru (USD)</label>
+                  <input type="number" id="oracle-price" min="0.01" step="0.01" value="27.50" required>
+                </div>
+                <button type="submit" class="btn btn-secondary">Kirim Feed &amp; Hitung Median</button>
+              </form>
+              <div id="oracle-msg" class="inline-msg" hidden></div>
+            </div>
+
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Buat Polis Asuransi Parametrik</h2>
+              <form id="insurance-form" class="form-grid" style="margin-top:14px;">
+                <div class="field">
+                  <label for="ins-name">Nama Polis</label>
+                  <input type="text" id="ins-name" placeholder="contoh: Lindung Nilai Turun PI/USD" required>
+                </div>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="ins-pair">Feed Acuan</label>
+                    <select id="ins-pair">
+                      <option value="PI/USD">PI/USD</option>
+                      <option value="ETH/USD">ETH/USD</option>
+                      <option value="BTC/USD">BTC/USD</option>
+                      <option value="SOL/USD">SOL/USD</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="ins-condition">Kondisi Pemicu</label>
+                    <select id="ins-condition">
+                      <option value="below">Di bawah harga (&lt;)</option>
+                      <option value="above">Di atas harga (&gt;)</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="ins-trigger">Harga Pemicu (USD)</label>
+                    <input type="number" id="ins-trigger" min="0.01" step="0.01" value="28.00" required>
+                  </div>
+                  <div class="field">
+                    <label for="ins-holder">Pemegang Polis (G...)</label>
+                    <input type="text" id="ins-holder" class="mono" placeholder="G..." required>
+                  </div>
+                </div>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="ins-premium">Premi (PI)</label>
+                    <input type="number" id="ins-premium" min="0.1" step="0.1" value="10" required>
+                  </div>
+                  <div class="field">
+                    <label for="ins-payout">Nilai Klaim Otomatis (PI)</label>
+                    <input type="number" id="ins-payout" min="1" step="1" value="200" required>
+                  </div>
+                </div>
+                <button type="submit" class="btn btn-primary">Terbitkan Polis</button>
+              </form>
+              <div id="ins-msg" class="inline-msg" hidden></div>
+            </div>
+          </div>
+
+          <div class="section-block panel">
+            <h2 class="section-title" style="font-size:1.15rem; margin-bottom:12px;">Polis Asuransi Parametrik Terdaftar</h2>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Polis</th>
+                    <th>Feed &amp; Pemicu</th>
+                    <th class="num">Premi</th>
+                    <th class="num">Klaim</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="insurance-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW: AUDIT KEAMANAN RANTAI
+        ================================================================ -->
+        <section class="view" id="view-audit" data-view="audit">
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">Porting Security Audit &amp; Chain Integrity Verifier</p>
+              <h1 class="section-title">Audit Keamanan Rantai</h1>
+              <p class="section-desc">
+                Pindai tautan hash SHA-256 antar blok, checksum CRC16-XModem seluruh akun Stellar, solvabilitas saldo, konsistensi vault multi-sig, kuorum oracle, dan snapshot Merkle Root buku besar.
+              </p>
+            </div>
+            <div class="toolbar-group">
+              <button type="button" class="btn btn-danger" id="audit-tamper-btn">Simulasi Deteksi Manipulasi</button>
+              <button type="button" class="btn btn-secondary" id="audit-download-btn">Unduh Laporan JSON</button>
+              <button type="button" class="btn btn-primary" id="audit-run-btn">Jalankan Audit Penuh</button>
+            </div>
+          </div>
+
+          <div class="kpi-strip" style="margin-top:0; margin-bottom:24px;">
+            <div class="kpi-cell">
+              <div class="kpi-label">Skor Keamanan</div>
+              <div class="kpi-value"><span id="audit-score">-</span><span class="kpi-unit">/ 100</span></div>
+              <div class="kpi-note" id="audit-status-text">Menunggu pemindaian...</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Pemeriksaan Lulus</div>
+              <div class="kpi-value"><span id="audit-passed">-</span><span class="kpi-unit" id="audit-total">/ 6</span></div>
+              <div class="kpi-note">Validasi kriptografis otomatis</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Blok &amp; Transaksi</div>
+              <div class="kpi-value"><span id="audit-blocks">-</span><span class="kpi-unit" id="audit-txs">tx -</span></div>
+              <div class="kpi-note">Dipindai dari Genesis</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Merkle Root Snapshot</div>
+              <div class="kpi-value" style="font-size:0.95rem;"><span id="audit-merkle" class="mono">-</span></div>
+              <div class="kpi-note">SHA-256 atas seluruh transaksi</div>
+            </div>
+          </div>
+
+          <div id="audit-tamper-msg" class="inline-msg" hidden style="margin-bottom:20px;"></div>
+
+          <div class="dual-split">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem; margin-bottom:10px;">Daftar Hasil Pemeriksaan</h2>
+              <div id="audit-checks-list"></div>
+            </div>
+
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem; margin-bottom:12px;">Riwayat Pemindaian</h2>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Waktu</th>
+                      <th class="num">Skor</th>
+                      <th>Status</th>
+                      <th class="num">Lulus</th>
+                    </tr>
+                  </thead>
+                  <tbody id="audit-history-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW: ROYALTI & BAGI HASIL OTOMATIS (royalty_contract.sol)
+        ================================================================ -->
+        <section class="view" id="view-royalti" data-view="royalti">
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">Porting Royalty &amp; Programmable Revenue Split</p>
+              <h1 class="section-title">Royalti &amp; Bagi Hasil Otomatis</h1>
+              <p class="section-desc">
+                Buat kontrak pembagian pendapatan dengan total persentase tepat 100%, lalu eksekusi distribusi atomik ke banyak dompet Stellar SCP dalam satu transaksi.
+              </p>
+            </div>
+          </div>
+
+          <div class="wallet-actions-grid" style="margin-top:0;">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Buat Kontrak Bagi Hasil Baru</h2>
+              <form id="royalty-create-form" class="form-grid" style="margin-top:14px;">
+                <div class="field">
+                  <label for="roy-name">Nama Kontrak</label>
+                  <input type="text" id="roy-name" placeholder="contoh: Bagi Hasil Node &amp; Tim Inti" required>
+                </div>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="roy-r1-addr">Penerima 1 (G...)</label>
+                    <input type="text" id="roy-r1-addr" class="mono" placeholder="G..." required>
+                  </div>
+                  <div class="field">
+                    <label for="roy-r1-pct">Porsi 1 (%)</label>
+                    <input type="number" id="roy-r1-pct" min="1" max="99" step="0.5" value="60" required>
+                  </div>
+                </div>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="roy-r2-addr">Penerima 2 (G...)</label>
+                    <input type="text" id="roy-r2-addr" class="mono" placeholder="G..." required>
+                  </div>
+                  <div class="field">
+                    <label for="roy-r2-pct">Porsi 2 (%)</label>
+                    <input type="number" id="roy-r2-pct" min="1" max="99" step="0.5" value="40" required>
+                  </div>
+                </div>
+                <button type="submit" class="btn btn-primary">Simpan Kontrak Royalti</button>
+              </form>
+              <div id="roy-create-msg" class="inline-msg" hidden></div>
+            </div>
+
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem;">Eksekusi Distribusi Pendapatan</h2>
+              <form id="royalty-dist-form" class="form-grid" style="margin-top:14px;">
+                <div class="field">
+                  <label for="roy-dist-contract">Pilih Kontrak</label>
+                  <select id="roy-dist-contract"></select>
+                </div>
+                <div class="field">
+                  <label for="roy-dist-payer">Akun Pembayar (G...)</label>
+                  <input type="text" id="roy-dist-payer" class="mono" placeholder="G..." required>
+                </div>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="roy-dist-amount">Nominal Total (PI)</label>
+                    <input type="number" id="roy-dist-amount" min="0.1" step="0.1" value="100" required>
+                  </div>
+                  <div class="field">
+                    <label for="roy-dist-memo">Catatan</label>
+                    <input type="text" id="roy-dist-memo" placeholder="Pendapatan pekan ini">
+                  </div>
+                </div>
+                <button type="submit" class="btn btn-secondary">Distribusikan Sekarang</button>
+              </form>
+              <div id="roy-dist-msg" class="inline-msg" hidden></div>
+            </div>
+          </div>
+
+          <div class="section-block panel">
+            <h2 class="section-title" style="font-size:1.15rem; margin-bottom:12px;">Kontrak Royalti Aktif</h2>
+            <div class="pool-grid" id="royalty-contracts-grid"></div>
+          </div>
+
+          <div class="section-block panel">
+            <h2 class="section-title" style="font-size:1.15rem; margin-bottom:12px;">Riwayat Distribusi</h2>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Waktu</th>
+                    <th>Kontrak</th>
+                    <th>Rincian Porsi</th>
+                    <th class="num">Total</th>
+                  </tr>
+                </thead>
+                <tbody id="royalty-dist-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW: SIMULATOR BEBAN & KINERJA (performance_optimizer.py)
+        ================================================================ -->
+        <section class="view" id="view-beban" data-view="beban">
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">Porting Performance Optimizer Benchmark</p>
+              <h1 class="section-title">Uji Beban &amp; Kinerja Kriptografi</h1>
+              <p class="section-desc">
+                Jalankan tolok ukur nyata pada mesin server Node.js untuk SHA-256, validasi CRC16-XModem StrKey, pembangkitan kunci Ed25519, serta kalkulasi kuorum SCP.
+              </p>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-bottom:24px;">
+            <form id="bench-form" class="toolbar-row" style="margin-bottom:0;">
+              <div class="toolbar-group">
+                <div class="field" style="min-width:220px;">
+                  <label for="bench-op">Jenis Operasi</label>
+                  <select id="bench-op">
+                    <option value="sha256">Hash SHA-256</option>
+                    <option value="strkey_validate">Validasi StrKey CRC16-XModem</option>
+                    <option value="scp_quorum">Perhitungan Kuorum SCP</option>
+                    <option value="ed25519_keygen">Pembangkitan Kunci Ed25519</option>
+                  </select>
+                </div>
+                <div class="field" style="min-width:140px;">
+                  <label for="bench-iter">Iterasi</label>
+                  <input type="number" id="bench-iter" min="20" max="2000" value="400">
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary" id="bench-run-btn">Jalankan Benchmark</button>
+            </form>
+          </div>
+
+          <div class="kpi-strip" style="margin-top:0; margin-bottom:24px;">
+            <div class="kpi-cell">
+              <div class="kpi-label">Throughput</div>
+              <div class="kpi-value"><span id="bench-ops">-</span><span class="kpi-unit">ops/dtk</span></div>
+              <div class="kpi-note" id="bench-total">Total durasi: - ms</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Latensi Median (p50)</div>
+              <div class="kpi-value"><span id="bench-p50">-</span><span class="kpi-unit">ms</span></div>
+              <div class="kpi-note">50% operasi lebih cepat</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Latensi p95 / p99</div>
+              <div class="kpi-value"><span id="bench-p95">-</span><span class="kpi-unit" id="bench-p99">p99 -</span></div>
+              <div class="kpi-note">Ekor distribusi latensi</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Memori Proses</div>
+              <div class="kpi-value"><span id="bench-heap">-</span><span class="kpi-unit" id="bench-rss">RSS -</span></div>
+              <div class="kpi-note">Snapshot saat uji selesai</div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h2 class="section-title" style="font-size:1.15rem; margin-bottom:8px;">Histogram Distribusi Latensi</h2>
+            <p class="section-desc" style="font-size:0.84rem; margin-bottom:12px;">
+              Menampilkan jumlah iterasi pada setiap rentang waktu eksekusi per-operasi.
+            </p>
+            <div class="chart-wrap">
+              <svg id="bench-chart-svg" class="chart-svg" role="img" aria-label="Histogram latensi benchmark"></svg>
             </div>
           </div>
         </section>

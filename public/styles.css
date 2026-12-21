@@ -1128,16 +1128,78 @@ textarea:focus {
   color: var(--text-dim);
 }
 
-.state-text-ok {
+.state-text-ok,
+.status-confirmed {
   color: var(--emerald);
+  font-weight: 500;
 }
 
-.state-text-pending {
+.state-text-pending,
+.status-pending {
   color: var(--amber);
+  font-weight: 500;
 }
 
-.state-text-err {
+.state-text-err,
+.status-err {
   color: var(--rose);
+  font-weight: 500;
+}
+
+.oracle-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 24px;
+}
+
+.oracle-card {
+  background: rgba(7, 9, 14, 0.62);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.oracle-price {
+  font-family: var(--font-mono);
+  font-size: 1.35rem;
+  font-weight: 600;
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+}
+
+.oracle-spark {
+  width: 100%;
+  height: 36px;
+  display: block;
+}
+
+.audit-check-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.audit-check-row:last-child {
+  border-bottom: none;
+}
+
+@media (max-width: 1100px) {
+  .oracle-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .oracle-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .toolbar-row {

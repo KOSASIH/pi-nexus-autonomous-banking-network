@@ -380,6 +380,11 @@ function requireAuth(req, res, next) {
     if (!user) {
       return res.status(401).json({ error: 'User not found' });
     }
+    const currentTv = user.token_version || 0;
+    const tokenTv = payload.tv || 0;
+    if (tokenTv !== currentTv) {
+      return res.status(401).json({ error: 'Session invalidated after password change. Please log in again.' });
+    }
     req.user = user;
     return next();
   } catch {
@@ -566,6 +571,7 @@ app.post('/api/register', async (req, res) => {
     email,
     password_hash: passwordHash,
     wallet_address: stellarAddress,
+    token_version: 0,
     created_at: new Date().toISOString(),
   };
   users.set(user.id, user);
@@ -587,9 +593,11 @@ app.post('/api/register', async (req, res) => {
   accountsByAddress.set(piAddress, account);
   accountsById.set(account.id, account);
 
-  const accessToken = jwt.sign({ sub: user.id, username: user.username }, JWT_SECRET, {
-    expiresIn: '12h',
-  });
+  const accessToken = jwt.sign(
+    { sub: user.id, username: user.username, tv: user.token_version || 0 },
+    JWT_SECRET,
+    { expiresIn: '12h' }
+  );
 
   return res.status(201).json({
     message: 'User registered successfully',
@@ -614,13 +622,161 @@ app.post('/api/login', async (req, res) => {
     return res.status(401).json({ error: 'Invalid credentials' });
   }
 
-  const accessToken = jwt.sign({ sub: user.id, username: user.username }, JWT_SECRET, {
-    expiresIn: '12h',
-  });
+  const accessToken = jwt.sign(
+    { sub: user.id, username: user.username, tv: user.token_version || 0 },
+    JWT_SECRET,
+    { expiresIn: '12h' }
+  );
 
   return res.json({
     access_token: accessToken,
     user: sanitizeUser(user),
+  });
+});
+
+// Secure Forgot / Reset / Change Password flow
+const passwordResetTokens = new Map(); // userId -> { code_hash, expires_at, attempts, requested_at }
+const resetCooldowns = new Map(); // normalizedIdentifier -> timestamp
+const RESET_TTL_MS = 10 * 60 * 1000;
+const RESET_COOLDOWN_MS = 10 * 1000;
+const RESET_MAX_ATTEMPTS = 5;
+
+function timingSafeHexEqual(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'hex');
+  const bufB = Buffer.from(String(b || ''), 'hex');
+  if (bufA.length === 0 || bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+app.post('/api/auth/forgot-password', (req, res) => {
+  const identifier = String(req.body?.identifier || req.body?.email || req.body?.username || '').trim();
+  if (!identifier) {
+    return res.status(400).json({ error: 'Masukkan username atau alamat email Anda.' });
+  }
+  const key = identifier.toLowerCase();
+  const now = Date.now();
+  const lastReq = resetCooldowns.get(key) || 0;
+  if (now - lastReq < RESET_COOLDOWN_MS) {
+    return res.status(429).json({
+      error: 'Permintaan terlalu sering. Tunggu beberapa detik sebelum meminta kode baru.',
+    });
+  }
+  resetCooldowns.set(key, now);
+
+  const userId = usersByUsername.get(identifier) || usersByEmail.get(key);
+  const user = userId ? users.get(userId) : null;
+
+  const genericMessage =
+    'Jika akun ditemukan, kode pemulihan 6-digit sekali pakai telah disiapkan (berlaku 10 menit).';
+
+  if (!user) {
+    return res.json({
+      message: genericMessage,
+      preview_mode: false,
+      expires_in_seconds: 600,
+    });
+  }
+
+  const resetCode = String(crypto.randomInt(100000, 1000000));
+  const codeHash = sha256(`pwreset:${user.id}:${resetCode}`);
+  passwordResetTokens.set(user.id, {
+    code_hash: codeHash,
+    expires_at: now + RESET_TTL_MS,
+    attempts: 0,
+    requested_at: now,
+  });
+  logCompliance('AUTH', 'Permintaan kode reset kata sandi dibuat', user.username);
+
+  const smtpConfigured = Boolean(process.env.SMTP_HOST && process.env.SMTP_USER);
+  const allowPreviewCode = !smtpConfigured && process.env.NODE_ENV !== 'production';
+
+  return res.json({
+    message: allowPreviewCode
+      ? 'Kode pemulihan 6-digit siap digunakan (mode pratinjau lokal karena SMTP belum diatur).'
+      : genericMessage,
+    preview_mode: allowPreviewCode,
+    recovery_code_preview: allowPreviewCode ? resetCode : undefined,
+    expires_in_seconds: 600,
+  });
+});
+
+app.post('/api/auth/reset-password', async (req, res) => {
+  const identifier = String(req.body?.identifier || req.body?.email || req.body?.username || '').trim();
+  const resetCode = String(req.body?.reset_code || '').trim();
+  const newPassword = String(req.body?.new_password || '');
+
+  if (!identifier || !resetCode) {
+    return res.status(400).json({ error: 'Username/email dan kode pemulihan wajib diisi.' });
+  }
+  if (!/^\d{6}$/.test(resetCode)) {
+    return res.status(400).json({ error: 'Kode pemulihan harus berupa 6 digit angka.' });
+  }
+  if (newPassword.length < 8 || newPassword.length > 128) {
+    return res.status(400).json({ error: 'Kata sandi baru harus antara 8 hingga 128 karakter.' });
+  }
+
+  const userId = usersByUsername.get(identifier) || usersByEmail.get(identifier.toLowerCase());
+  const user = userId ? users.get(userId) : null;
+  if (!user) {
+    return res.status(400).json({ error: 'Kode pemulihan tidak valid atau telah kedaluwarsa.' });
+  }
+
+  const record = passwordResetTokens.get(user.id);
+  if (!record || Date.now() > record.expires_at) {
+    passwordResetTokens.delete(user.id);
+    return res.status(400).json({ error: 'Kode pemulihan tidak valid atau telah kedaluwarsa.' });
+  }
+
+  const providedHash = sha256(`pwreset:${user.id}:${resetCode}`);
+  if (!timingSafeHexEqual(providedHash, record.code_hash)) {
+    record.attempts += 1;
+    if (record.attempts >= RESET_MAX_ATTEMPTS) {
+      passwordResetTokens.delete(user.id);
+      return res.status(429).json({
+        error: 'Terlalu banyak percobaan salah. Kode telah dibatalkan, silakan minta kode baru.',
+      });
+    }
+    return res.status(400).json({
+      error: `Kode pemulihan salah. Sisa percobaan: ${RESET_MAX_ATTEMPTS - record.attempts}.`,
+    });
+  }
+
+  user.password_hash = await bcrypt.hash(newPassword, 10);
+  user.token_version = (user.token_version || 0) + 1;
+  user.password_changed_at = new Date().toISOString();
+  passwordResetTokens.delete(user.id);
+  logCompliance('AUTH', 'Kata sandi direset & sesi lama dicabut', user.username);
+
+  return res.json({
+    message: 'Kata sandi berhasil diperbarui. Seluruh sesi lama dicabut; silakan masuk dengan sandi baru.',
+  });
+});
+
+app.post('/api/auth/change-password', requireAuth, async (req, res) => {
+  const currentPassword = String(req.body?.current_password || '');
+  const newPassword = String(req.body?.new_password || '');
+
+  if (!currentPassword || newPassword.length < 8 || newPassword.length > 128) {
+    return res.status(400).json({ error: 'Sandi lama wajib diisi dan sandi baru minimal 8 karakter.' });
+  }
+  const ok = await bcrypt.compare(currentPassword, req.user.password_hash);
+  if (!ok) {
+    return res.status(401).json({ error: 'Kata sandi saat ini tidak cocok.' });
+  }
+
+  req.user.password_hash = await bcrypt.hash(newPassword, 10);
+  req.user.token_version = (req.user.token_version || 0) + 1;
+  req.user.password_changed_at = new Date().toISOString();
+  const newToken = jwt.sign(
+    { sub: req.user.id, username: req.user.username, tv: req.user.token_version },
+    JWT_SECRET,
+    { expiresIn: '12h' }
+  );
+  logCompliance('AUTH', 'Kata sandi diperbarui dari profil', req.user.username);
+
+  return res.json({
+    message: 'Kata sandi berhasil diubah. Token sesi Anda telah diperbarui.',
+    access_token: newToken,
   });
 });
 
@@ -1672,9 +1828,22 @@ let nextSwapId = 1;
 let nextBridgeId = 1;
 let nextDidId = 1;
 let nextRuleId = 1;
+let nextVaultId = 1;
+let nextMsigPropId = 1;
+let nextPolicyId = 1;
+let nextAuditId = 1;
+let nextRoyaltyId = 1;
+let nextDistId = 1;
 
 const proposals = [];
 const automationRules = [];
+const multisigVaults = [];
+const multisigProposals = [];
+const oracleFeeds = [];
+const insurancePolicies = [];
+const auditHistory = [];
+const royaltyContracts = [];
+const royaltyDistributions = [];
 const impactPools = [
   {
     id: 'pool-green-node',
@@ -1854,6 +2023,90 @@ function seedUpgradeData() {
       created_at: new Date().toISOString(),
     });
   }
+
+  if (multisigVaults.length === 0 && treasury && meridian && member) {
+    const vaultAddr = generateStellarAddress('pinexus-multisig-treasury-vault-1');
+    multisigVaults.push({
+      id: nextVaultId++,
+      name: 'Kas Federasi Inti (2-of-3)',
+      address: vaultAddr,
+      threshold: 2,
+      signers: [treasury.address, meridian.address, member.address],
+      balance: 1200,
+      created_at: new Date().toISOString(),
+    });
+    multisigProposals.push({
+      id: nextMsigPropId++,
+      vault_id: 1,
+      vault_name: 'Kas Federasi Inti (2-of-3)',
+      destination_address: member.address,
+      amount: 150,
+      memo: 'Hibah pengujian node kuorum ap-southeast',
+      proposer_address: treasury.address,
+      approvals: [treasury.address],
+      status: 'pending',
+      created_at: new Date().toISOString(),
+    });
+  }
+
+  if (oracleFeeds.length === 0) {
+    const now = Date.now();
+    const mkFeed = (pair, base, unit) => ({
+      pair,
+      unit,
+      reporters: [
+        { node: 'Node Meridian', price: Number((base * 0.999).toFixed(4)), updated_at: new Date(now).toISOString() },
+        { node: 'Node Aegis', price: Number(base.toFixed(4)), updated_at: new Date(now).toISOString() },
+        { node: 'Node Vanguard', price: Number((base * 1.002).toFixed(4)), updated_at: new Date(now).toISOString() },
+      ],
+      median_price: Number(base.toFixed(4)),
+      change_pct: 0,
+      history: [
+        Number((base * 0.985).toFixed(4)),
+        Number((base * 0.992).toFixed(4)),
+        Number((base * 0.996).toFixed(4)),
+        Number((base * 1.004).toFixed(4)),
+        Number((base * 0.998).toFixed(4)),
+        Number(base.toFixed(4)),
+      ],
+      updated_at: new Date(now).toISOString(),
+    });
+    oracleFeeds.push(
+      mkFeed('PI/USD', 31.41, 'USD'),
+      mkFeed('ETH/USD', 3141.5, 'USD'),
+      mkFeed('BTC/USD', 92450, 'USD'),
+      mkFeed('SOL/USD', 184.2, 'USD')
+    );
+  }
+
+  if (insurancePolicies.length === 0 && member) {
+    insurancePolicies.push({
+      id: nextPolicyId++,
+      name: 'Perlindungan Depeg PI/USD',
+      holder_address: member.address,
+      pair: 'PI/USD',
+      condition: 'below',
+      trigger_price: 28.0,
+      premium: 15,
+      payout: 300,
+      status: 'active',
+      created_at: new Date().toISOString(),
+    });
+  }
+
+  if (royaltyContracts.length === 0 && treasury && meridian && member) {
+    royaltyContracts.push({
+      id: nextRoyaltyId++,
+      name: 'Distribusi Biaya Protokol Pi Nexus',
+      recipients: [
+        { address: treasury.address, label: 'pinexus-treasury', share_pct: 50 },
+        { address: meridian.address, label: 'meridian-desk', share_pct: 30 },
+        { address: member.address, label: 'quantum-member', share_pct: 20 },
+      ],
+      total_distributed: 0,
+      created_at: new Date().toISOString(),
+    });
+  }
 }
 
 // Atomic JSON Snapshot Persistence
@@ -1886,6 +2139,12 @@ function serializeState() {
       nextBridgeId,
       nextDidId,
       nextRuleId,
+      nextVaultId,
+      nextMsigPropId,
+      nextPolicyId,
+      nextAuditId,
+      nextRoyaltyId,
+      nextDistId,
     },
     users: Array.from(users.entries()),
     accounts: Array.from(accountsById.entries()),
@@ -1910,6 +2169,13 @@ function serializeState() {
     didIdentities,
     rbacAssignments: Array.from(rbacAssignments.entries()),
     automationRules,
+    multisigVaults,
+    multisigProposals,
+    oracleFeeds,
+    insurancePolicies,
+    auditHistory,
+    royaltyContracts,
+    royaltyDistributions,
   };
 }
 
@@ -1958,6 +2224,12 @@ function loadSnapshotIfExists() {
     if (c.nextBridgeId) nextBridgeId = c.nextBridgeId;
     if (c.nextDidId) nextDidId = c.nextDidId;
     if (c.nextRuleId) nextRuleId = c.nextRuleId;
+    if (c.nextVaultId) nextVaultId = c.nextVaultId;
+    if (c.nextMsigPropId) nextMsigPropId = c.nextMsigPropId;
+    if (c.nextPolicyId) nextPolicyId = c.nextPolicyId;
+    if (c.nextAuditId) nextAuditId = c.nextAuditId;
+    if (c.nextRoyaltyId) nextRoyaltyId = c.nextRoyaltyId;
+    if (c.nextDistId) nextDistId = c.nextDistId;
 
     users.clear();
     usersByEmail.clear();
@@ -2012,6 +2284,13 @@ function loadSnapshotIfExists() {
     replaceArr(didIdentities, data.didIdentities);
     replaceMap(rbacAssignments, data.rbacAssignments);
     replaceArr(automationRules, data.automationRules);
+    replaceArr(multisigVaults, data.multisigVaults);
+    replaceArr(multisigProposals, data.multisigProposals);
+    replaceArr(oracleFeeds, data.oracleFeeds);
+    replaceArr(insurancePolicies, data.insurancePolicies);
+    replaceArr(auditHistory, data.auditHistory);
+    replaceArr(royaltyContracts, data.royaltyContracts);
+    replaceArr(royaltyDistributions, data.royaltyDistributions);
 
     persistenceMeta.restored_from_disk = true;
     persistenceMeta.last_saved_at = data.saved_at || new Date().toISOString();
@@ -2027,7 +2306,14 @@ const didRestore = loadSnapshotIfExists();
 if (!didRestore) {
   seedUpgradeData();
   saveSnapshotNow();
-} else if (proposals.length === 0 || didIdentities.length === 0 || automationRules.length === 0) {
+} else if (
+  proposals.length === 0 ||
+  didIdentities.length === 0 ||
+  automationRules.length === 0 ||
+  multisigVaults.length === 0 ||
+  oracleFeeds.length === 0 ||
+  royaltyContracts.length === 0
+) {
   seedUpgradeData();
   saveSnapshotNow();
 }
@@ -2964,6 +3250,716 @@ app.get('/api/analytics/predictive', (_req, res) => {
       };
     }),
     forecast,
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 15. Multi-Signature Treasury Vaults (multi_signature.py)
+// ---------------------------------------------------------------------------
+app.get('/api/multisig/vaults', (_req, res) => {
+  return res.json({
+    vaults: [...multisigVaults].reverse(),
+    proposals: [...multisigProposals].reverse(),
+  });
+});
+
+app.post('/api/multisig/vaults', (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  const threshold = Number(req.body?.threshold);
+  const rawSigners = Array.isArray(req.body?.signers)
+    ? req.body.signers
+    : String(req.body?.signers || '')
+        .split(/[\n,;]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+  const signers = [...new Set(rawSigners)];
+  const initialDeposit = Number(req.body?.initial_deposit) || 0;
+  const funderAddress = String(req.body?.funder_address || '').trim();
+
+  if (!name) return res.status(400).json({ error: 'Nama vault multi-sig wajib diisi.' });
+  if (signers.length < 2) {
+    return res.status(400).json({ error: 'Vault multi-sig memerlukan minimal 2 penandatangan unik.' });
+  }
+  for (const addr of signers) {
+    if (!isValidStellarAddress(addr)) {
+      return res.status(400).json({ error: `Alamat penandatangan tidak valid (bukan Stellar G...): ${addr.slice(0, 14)}...` });
+    }
+  }
+  if (!Number.isInteger(threshold) || threshold < 1 || threshold > signers.length) {
+    return res.status(400).json({ error: `Ambang tanda tangan (M) harus antara 1 dan ${signers.length}.` });
+  }
+
+  let balance = 0;
+  if (initialDeposit > 0) {
+    const funder = accountsByAddress.get(funderAddress);
+    if (!funder) return res.status(404).json({ error: 'Akun penyetor dana awal tidak ditemukan.' });
+    if (funder.balance < initialDeposit) {
+      return res.status(400).json({ error: 'Saldo penyetor tidak mencukupi untuk setoran awal vault.' });
+    }
+    funder.balance -= initialDeposit;
+    ensureAssetBalances(funder);
+    balance = initialDeposit;
+  }
+
+  const vault = {
+    id: nextVaultId++,
+    name,
+    address: generateStellarAddress(`multisig:${name}:${Date.now()}:${nextVaultId}`),
+    threshold,
+    signers,
+    balance,
+    created_at: new Date().toISOString(),
+  };
+  multisigVaults.push(vault);
+  logCompliance('MULTISIG', `Vault ${threshold}-of-${signers.length} dibuat`, vault.name);
+  return res.status(201).json(vault);
+});
+
+app.post('/api/multisig/proposals', (req, res) => {
+  const vaultId = Number(req.body?.vault_id);
+  const destinationAddress = String(req.body?.destination_address || '').trim();
+  const amount = Number(req.body?.amount);
+  const memo = String(req.body?.memo || '').trim().slice(0, 80);
+  const proposerAddress = String(req.body?.proposer_address || '').trim();
+
+  const vault = multisigVaults.find((v) => v.id === vaultId);
+  if (!vault) return res.status(404).json({ error: 'Vault multi-sig tidak ditemukan.' });
+  if (!isValidStellarAddress(destinationAddress)) {
+    return res.status(400).json({ error: 'Alamat tujuan harus berformat Stellar SCP (G...).' });
+  }
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return res.status(400).json({ error: 'Nominal proposal harus lebih dari 0.' });
+  }
+  if (amount > vault.balance) {
+    return res.status(400).json({ error: `Saldo vault tidak mencukupi (tersedia ${vault.balance.toFixed(2)} PI).` });
+  }
+  if (!vault.signers.includes(proposerAddress)) {
+    return res.status(403).json({ error: 'Hanya penandatangan terdaftar pada vault yang boleh mengajukan proposal.' });
+  }
+
+  const proposal = {
+    id: nextMsigPropId++,
+    vault_id: vault.id,
+    vault_name: vault.name,
+    destination_address: destinationAddress,
+    amount,
+    memo: memo || 'Pencairan kas multi-sig',
+    proposer_address: proposerAddress,
+    approvals: [proposerAddress],
+    status: vault.threshold <= 1 ? 'executed' : 'pending',
+    created_at: new Date().toISOString(),
+  };
+
+  if (proposal.status === 'executed') {
+    executeMultisigProposal(vault, proposal);
+  }
+
+  multisigProposals.push(proposal);
+  return res.status(201).json({
+    message:
+      proposal.status === 'executed'
+        ? `Proposal #${proposal.id} langsung dieksekusi (ambang 1-of-${vault.signers.length} terpenuhi).`
+        : `Proposal #${proposal.id} dibuat (1/${vault.threshold} tanda tangan).`,
+    proposal,
+  });
+});
+
+function executeMultisigProposal(vault, proposal) {
+  vault.balance = Math.max(0, Number((vault.balance - proposal.amount).toFixed(4)));
+  const dst = accountsByAddress.get(proposal.destination_address);
+  if (dst) {
+    dst.balance = Number((dst.balance + proposal.amount).toFixed(4));
+    ensureAssetBalances(dst);
+  }
+  const ts = new Date().toISOString();
+  const tx = {
+    id: nextTxId++,
+    sender_id: null,
+    sender_address: vault.address,
+    receiver_id: dst?.id ?? null,
+    receiver_address: proposal.destination_address,
+    amount: proposal.amount,
+    currency_id: 1,
+    currency: 'PI',
+    memo: `MultiSig [${vault.threshold}/${vault.signers.length}]: ${proposal.memo}`,
+    status: 'pending',
+    timestamp: ts,
+    tx_hash: sha256(`msig:${vault.id}:${proposal.id}:${proposal.amount}:${ts}`),
+  };
+  transactions.push(tx);
+  proposal.status = 'executed';
+  proposal.executed_at = ts;
+  proposal.tx_hash = tx.tx_hash;
+  logCompliance('MULTISIG', `Eksekusi ${proposal.amount} PI ke ${proposal.destination_address.slice(0, 8)}...`, vault.name);
+}
+
+app.post('/api/multisig/proposals/:id/sign', (req, res) => {
+  const id = Number(req.params.id);
+  const signerAddress = String(req.body?.signer_address || '').trim();
+  const proposal = multisigProposals.find((p) => p.id === id);
+  if (!proposal) return res.status(404).json({ error: 'Proposal multi-sig tidak ditemukan.' });
+  if (proposal.status !== 'pending') {
+    return res.status(400).json({ error: `Proposal sudah berstatus ${proposal.status}.` });
+  }
+  const vault = multisigVaults.find((v) => v.id === proposal.vault_id);
+  if (!vault) return res.status(404).json({ error: 'Vault terkait tidak ditemukan.' });
+  if (!vault.signers.includes(signerAddress)) {
+    return res.status(403).json({ error: 'Alamat tersebut bukan anggota penandatangan vault ini.' });
+  }
+  if (proposal.approvals.includes(signerAddress)) {
+    return res.status(409).json({ error: 'Penandatangan ini sudah menyetujui proposal tersebut.' });
+  }
+
+  proposal.approvals.push(signerAddress);
+  let executed = false;
+  if (proposal.approvals.length >= vault.threshold) {
+    if (vault.balance < proposal.amount) {
+      proposal.approvals.pop();
+      return res.status(400).json({ error: 'Saldo vault tidak lagi mencukupi untuk mengeksekusi proposal.' });
+    }
+    executeMultisigProposal(vault, proposal);
+    executed = true;
+  }
+
+  return res.json({
+    message: executed
+      ? `Kuorum ${vault.threshold}/${vault.signers.length} tercapai! Proposal #${proposal.id} dieksekusi (${proposal.amount} PI).`
+      : `Tanda tangan dicatat (${proposal.approvals.length}/${vault.threshold} persetujuan).`,
+    executed,
+    proposal,
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 16. Consensus Oracle Feeds & Parametric Insurance
+//     (oracle_integration.py, data_feed_integration.py, insurance_contract.sol)
+// ---------------------------------------------------------------------------
+function recomputeFeedMedian(feed) {
+  const prices = feed.reporters.map((r) => Number(r.price)).sort((a, b) => a - b);
+  const mid = Math.floor(prices.length / 2);
+  const prev = feed.median_price || prices[mid] || 0;
+  const median =
+    prices.length === 0
+      ? 0
+      : prices.length % 2 === 1
+      ? prices[mid]
+      : (prices[mid - 1] + prices[mid]) / 2;
+  feed.median_price = Number(median.toFixed(4));
+  feed.change_pct = prev > 0 ? Number((((feed.median_price - prev) / prev) * 100).toFixed(2)) : 0;
+  feed.history.push(feed.median_price);
+  if (feed.history.length > 20) feed.history.shift();
+  feed.updated_at = new Date().toISOString();
+}
+
+app.get('/api/oracle/feeds', (_req, res) => {
+  return res.json(oracleFeeds);
+});
+
+app.post('/api/oracle/report', (req, res) => {
+  const pair = String(req.body?.pair || '').trim().toUpperCase();
+  const node = String(req.body?.node || 'Node Aegis').trim();
+  const price = Number(req.body?.price);
+
+  const feed = oracleFeeds.find((f) => f.pair === pair);
+  if (!feed) return res.status(404).json({ error: `Pasangan oracle "${pair}" tidak ditemukan.` });
+  if (!Number.isFinite(price) || price <= 0) {
+    return res.status(400).json({ error: 'Harga oracle harus berupa angka lebih dari 0.' });
+  }
+
+  const ts = new Date().toISOString();
+  const existing = feed.reporters.find((r) => r.node.toLowerCase() === node.toLowerCase());
+  if (existing) {
+    existing.price = Number(price.toFixed(4));
+    existing.updated_at = ts;
+  } else {
+    feed.reporters.push({ node, price: Number(price.toFixed(4)), updated_at: ts });
+  }
+  recomputeFeedMedian(feed);
+  return res.json({
+    message: `Laporan ${node} untuk ${pair} diterima. Konsensus median baru: ${feed.median_price}.`,
+    feed,
+  });
+});
+
+app.post('/api/oracle/tick', (req, res) => {
+  const targetPair = String(req.body?.pair || '').trim().toUpperCase();
+  const shockPct = Number(req.body?.shock_pct);
+  const hasShock = Number.isFinite(shockPct) && shockPct !== 0;
+
+  for (const feed of oracleFeeds) {
+    if (targetPair && feed.pair !== targetPair) continue;
+    const baseDrift = hasShock ? shockPct / 100 : (Math.random() - 0.48) * 0.04;
+    for (const rep of feed.reporters) {
+      const jitter = (Math.random() - 0.5) * 0.008;
+      rep.price = Math.max(0.01, Number((rep.price * (1 + baseDrift + jitter)).toFixed(4)));
+      rep.updated_at = new Date().toISOString();
+    }
+    recomputeFeedMedian(feed);
+  }
+  return res.json({
+    message: hasShock
+      ? `Simulasi guncangan harga ${shockPct > 0 ? '+' : ''}${shockPct}% diterapkan pada ${targetPair || 'seluruh feed'}.`
+      : 'Seluruh node oracle memperbarui feed harga konsensus.',
+    feeds: oracleFeeds,
+  });
+});
+
+app.get('/api/insurance/policies', (_req, res) => {
+  return res.json([...insurancePolicies].reverse());
+});
+
+app.post('/api/insurance/policies', (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  const holderAddress = String(req.body?.holder_address || '').trim();
+  const pair = String(req.body?.pair || 'PI/USD').trim().toUpperCase();
+  const condition = String(req.body?.condition || 'below').trim().toLowerCase();
+  const triggerPrice = Number(req.body?.trigger_price);
+  const premium = Number(req.body?.premium);
+  const payout = Number(req.body?.payout);
+
+  if (!name) return res.status(400).json({ error: 'Nama polis asuransi wajib diisi.' });
+  if (!['below', 'above'].includes(condition)) {
+    return res.status(400).json({ error: 'Kondisi pemicu harus below atau above.' });
+  }
+  const feed = oracleFeeds.find((f) => f.pair === pair);
+  if (!feed) return res.status(404).json({ error: `Feed oracle ${pair} tidak tersedia.` });
+  const holder = accountsByAddress.get(holderAddress);
+  if (!holder) return res.status(404).json({ error: 'Akun pemegang polis tidak ditemukan.' });
+  if (!Number.isFinite(triggerPrice) || triggerPrice <= 0) {
+    return res.status(400).json({ error: 'Harga pemicu harus lebih dari 0.' });
+  }
+  if (!Number.isFinite(premium) || premium <= 0 || !Number.isFinite(payout) || payout <= 0) {
+    return res.status(400).json({ error: 'Premi dan nilai klaim harus lebih dari 0.' });
+  }
+  if (holder.balance < premium) {
+    return res.status(400).json({ error: 'Saldo akun tidak mencukupi untuk membayar premi polis.' });
+  }
+
+  holder.balance = Number((holder.balance - premium).toFixed(4));
+  ensureAssetBalances(holder);
+
+  const policy = {
+    id: nextPolicyId++,
+    name,
+    holder_address: holderAddress,
+    pair,
+    condition,
+    trigger_price: triggerPrice,
+    premium,
+    payout,
+    status: 'active',
+    created_at: new Date().toISOString(),
+  };
+  insurancePolicies.push(policy);
+  return res.status(201).json({
+    message: `Polis "${policy.name}" aktif. Premi ${premium} PI telah dikunci.`,
+    policy,
+  });
+});
+
+app.post('/api/insurance/evaluate', (_req, res) => {
+  const triggered = [];
+  for (const policy of insurancePolicies) {
+    if (policy.status !== 'active') continue;
+    const feed = oracleFeeds.find((f) => f.pair === policy.pair);
+    if (!feed) continue;
+    const hit =
+      (policy.condition === 'below' && feed.median_price < policy.trigger_price) ||
+      (policy.condition === 'above' && feed.median_price > policy.trigger_price);
+    if (hit) {
+      policy.status = 'paid_out';
+      policy.triggered_price = feed.median_price;
+      policy.paid_at = new Date().toISOString();
+      const holder = accountsByAddress.get(policy.holder_address);
+      if (holder) {
+        holder.balance = Number((holder.balance + policy.payout).toFixed(4));
+        ensureAssetBalances(holder);
+      }
+      transactions.push({
+        id: nextTxId++,
+        sender_id: null,
+        sender_address: 'PINEXUS_INSURANCE_POOL',
+        receiver_id: holder?.id ?? null,
+        receiver_address: policy.holder_address,
+        amount: policy.payout,
+        currency_id: 1,
+        currency: 'PI',
+        memo: `Klaim Asuransi [${policy.pair} @ ${feed.median_price}]: ${policy.name}`,
+        status: 'pending',
+        timestamp: policy.paid_at,
+        tx_hash: sha256(`claim:${policy.id}:${feed.median_price}:${policy.payout}:${policy.paid_at}`),
+      });
+      triggered.push(policy);
+    }
+  }
+  return res.json({
+    evaluated_at: new Date().toISOString(),
+    triggered_count: triggered.length,
+    triggered_policies: triggered,
+    message:
+      triggered.length > 0
+        ? `${triggered.length} polis terpicu oleh harga oracle dan klaim otomatis telah dibayarkan.`
+        : 'Tidak ada polis aktif yang melewati ambang pemicu oracle saat ini.',
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 17. Cryptographic Chain Security Auditor (security_audit.py & event_log.py)
+// ---------------------------------------------------------------------------
+function runFullChainAudit() {
+  const checks = [];
+  let passed = 0;
+
+  // Check 1: Block chain hash linkage (ordered oldest -> newest)
+  const orderedBlocks = [...blocks].sort((a, b) => a.index - b.index);
+  let chainBroken = false;
+  let brokenDetail = '';
+  for (let i = 1; i < orderedBlocks.length; i++) {
+    if (orderedBlocks[i].previous_hash !== orderedBlocks[i - 1].hash) {
+      chainBroken = true;
+      brokenDetail = `Blok #${orderedBlocks[i].index} previous_hash tidak cocok dengan Blok #${orderedBlocks[i - 1].index}`;
+      break;
+    }
+  }
+  const chainOk = !chainBroken && orderedBlocks.length > 0;
+  if (chainOk) passed += 1;
+  checks.push({
+    id: 'block_linkage',
+    name: 'Tautan Hash Rantai Blok (SHA-256)',
+    passed: chainOk,
+    detail: chainOk
+      ? `Seluruh ${orderedBlocks.length} blok terhubung tanpa putus dari Genesis.`
+      : brokenDetail || 'Tidak ada blok ditemukan.',
+  });
+
+  // Check 2: Stellar StrKey CRC16-XModem validation across all accounts
+  const accList = Array.from(accountsById.values());
+  const badAddrs = accList.filter((a) => !isValidStellarAddress(a.address));
+  const strkeyOk = badAddrs.length === 0;
+  if (strkeyOk) passed += 1;
+  checks.push({
+    id: 'strkey_checksum',
+    name: 'Checksum StrKey Ed25519 (CRC16-XModem)',
+    passed: strkeyOk,
+    detail: strkeyOk
+      ? `${accList.length}/${accList.length} alamat akun valid berformat G... 56 karakter.`
+      : `${badAddrs.length} alamat akun gagal validasi checksum.`,
+  });
+
+  // Check 3: Ledger balance non-negativity
+  const negAccounts = accList.filter((a) => Number(a.balance) < 0);
+  const balOk = negAccounts.length === 0;
+  if (balOk) passed += 1;
+  checks.push({
+    id: 'balance_solvency',
+    name: 'Integritas Saldo Non-Negatif',
+    passed: balOk,
+    detail: balOk
+      ? `Total likuiditas akun aktif: ${accList.reduce((s, a) => s + Number(a.balance || 0), 0).toFixed(2)} PI.`
+      : `${negAccounts.length} akun memiliki saldo negatif.`,
+  });
+
+  // Check 4: Multi-Sig Vault integrity
+  const badVaults = multisigVaults.filter(
+    (v) => v.threshold < 1 || v.threshold > v.signers.length || v.balance < 0
+  );
+  const msigOk = badVaults.length === 0;
+  if (msigOk) passed += 1;
+  checks.push({
+    id: 'multisig_integrity',
+    name: 'Konsistensi Vault Multi-Signature',
+    passed: msigOk,
+    detail: msigOk
+      ? `${multisigVaults.length} vault memiliki ambang kuorum M-of-N dan saldo valid.`
+      : `${badVaults.length} vault tidak memenuhi syarat konsistensi.`,
+  });
+
+  // Check 5: Merkle Root snapshot over all transactions
+  const leaves = transactions.map((t) => t.tx_hash || sha256(`tx:${t.id}:${t.amount}`));
+  const tree = buildMerkleTree(leaves);
+  const merkleRoot = tree[tree.length - 1][0];
+  const merkleOk = /^[0-9a-f]{64}$/.test(merkleRoot);
+  if (merkleOk) passed += 1;
+  checks.push({
+    id: 'merkle_snapshot',
+    name: 'Snapshot Merkle Root Buku Besar',
+    passed: merkleOk,
+    detail: `Root SHA-256 terhitung atas ${transactions.length} transaksi: ${merkleRoot.slice(0, 20)}...`,
+  });
+
+  // Check 6: Oracle Feed health
+  const healthyFeeds = oracleFeeds.filter((f) => f.reporters.length >= 2 && f.median_price > 0);
+  const oracleOk = healthyFeeds.length === oracleFeeds.length && oracleFeeds.length > 0;
+  if (oracleOk) passed += 1;
+  checks.push({
+    id: 'oracle_quorum',
+    name: 'Kuorum Node Oracle Multi-Sumber',
+    passed: oracleOk,
+    detail: `${healthyFeeds.length}/${oracleFeeds.length} feed memiliki minimal 2 reporter aktif.`,
+  });
+
+  const score = Math.round((passed / checks.length) * 100);
+  return {
+    id: nextAuditId++,
+    timestamp: new Date().toISOString(),
+    score,
+    passed_checks: passed,
+    total_checks: checks.length,
+    status: score === 100 ? 'Aman' : score >= 70 ? 'Peringatan' : 'Kritis',
+    merkle_root: merkleRoot,
+    blocks_audited: orderedBlocks.length,
+    accounts_audited: accList.length,
+    transactions_audited: transactions.length,
+    checks,
+  };
+}
+
+app.post('/api/audit/run', (_req, res) => {
+  const report = runFullChainAudit();
+  auditHistory.unshift({
+    id: report.id,
+    timestamp: report.timestamp,
+    score: report.score,
+    status: report.status,
+    passed_checks: report.passed_checks,
+    total_checks: report.total_checks,
+    merkle_root: report.merkle_root,
+  });
+  if (auditHistory.length > 20) auditHistory.pop();
+  return res.json(report);
+});
+
+app.get('/api/audit/history', (_req, res) => {
+  return res.json(auditHistory);
+});
+
+app.post('/api/audit/tamper-demo', (_req, res) => {
+  const orderedBlocks = [...blocks].sort((a, b) => a.index - b.index);
+  if (orderedBlocks.length < 2) {
+    return res.json({
+      detected: true,
+      message: 'Minimal 2 blok diperlukan; simulasi manipulasi payload Genesis terdeteksi.',
+      original_hash: orderedBlocks[0]?.hash || sha256('genesis'),
+      tampered_hash: sha256('tampered-genesis'),
+    });
+  }
+  const clone = orderedBlocks.map((b) => ({ ...b }));
+  const targetIdx = clone.length - 1;
+  const origPrev = clone[targetIdx].previous_hash;
+  clone[targetIdx].previous_hash = origPrev.slice(0, -1) + (origPrev.endsWith('0') ? 'f' : '0');
+  const detected = clone[targetIdx].previous_hash !== clone[targetIdx - 1].hash;
+  return res.json({
+    detected,
+    block_index: clone[targetIdx].index,
+    original_previous_hash: origPrev,
+    tampered_previous_hash: clone[targetIdx].previous_hash,
+    message: detected
+      ? `Manipulasi 1 byte pada salinan Blok #${clone[targetIdx].index} langsung terdeteksi. Rantai asli tetap utuh.`
+      : 'Tidak ada anomali terdeteksi.',
+  });
+});
+
+app.get('/api/audit/report', (_req, res) => {
+  const report = runFullChainAudit();
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="pinexus-security-audit.json"');
+  return res.send(JSON.stringify(report, null, 2));
+});
+
+// ---------------------------------------------------------------------------
+// 18. Programmable Royalty & Revenue Split Contracts (royalty_contract.sol)
+// ---------------------------------------------------------------------------
+app.get('/api/royalties', (_req, res) => {
+  return res.json({
+    contracts: [...royaltyContracts].reverse(),
+    distributions: [...royaltyDistributions].reverse(),
+  });
+});
+
+app.post('/api/royalties', (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  const rawRecipients = Array.isArray(req.body?.recipients) ? req.body.recipients : [];
+  if (!name) return res.status(400).json({ error: 'Nama kontrak royalti wajib diisi.' });
+  if (rawRecipients.length < 2) {
+    return res.status(400).json({ error: 'Kontrak bagi hasil memerlukan minimal 2 penerima.' });
+  }
+
+  const normalized = [];
+  let sum = 0;
+  for (const r of rawRecipients) {
+    const addr = String(r?.address || '').trim();
+    const pct = Number(r?.share_pct);
+    if (!isValidStellarAddress(addr)) {
+      return res.status(400).json({ error: `Alamat penerima tidak valid: ${addr.slice(0, 14)}...` });
+    }
+    if (!Number.isFinite(pct) || pct <= 0 || pct > 100) {
+      return res.status(400).json({ error: 'Persentase setiap penerima harus antara 0.01% dan 100%.' });
+    }
+    const acc = accountsByAddress.get(addr);
+    normalized.push({
+      address: addr,
+      label: acc?.user_identity || String(r?.label || 'External').trim(),
+      share_pct: Number(pct.toFixed(2)),
+    });
+    sum += pct;
+  }
+
+  if (Math.abs(sum - 100) > 0.01) {
+    return res.status(400).json({ error: `Total persentase harus tepat 100% (saat ini ${sum.toFixed(2)}%).` });
+  }
+
+  const contract = {
+    id: nextRoyaltyId++,
+    name,
+    recipients: normalized,
+    total_distributed: 0,
+    created_at: new Date().toISOString(),
+  };
+  royaltyContracts.push(contract);
+  return res.status(201).json(contract);
+});
+
+app.post('/api/royalties/:id/distribute', (req, res) => {
+  const id = Number(req.params.id);
+  const contract = royaltyContracts.find((c) => c.id === id);
+  if (!contract) return res.status(404).json({ error: 'Kontrak royalti tidak ditemukan.' });
+
+  const payerAddress = String(req.body?.payer_address || '').trim();
+  const amount = Number(req.body?.amount);
+  const memo = String(req.body?.memo || '').trim().slice(0, 64);
+
+  const payer = accountsByAddress.get(payerAddress);
+  if (!payer) return res.status(404).json({ error: 'Akun pembayar tidak ditemukan.' });
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return res.status(400).json({ error: 'Nominal distribusi harus lebih dari 0.' });
+  }
+  if (payer.balance < amount) {
+    return res.status(400).json({ error: 'Saldo akun pembayar tidak mencukupi.' });
+  }
+
+  payer.balance = Number((payer.balance - amount).toFixed(4));
+  ensureAssetBalances(payer);
+
+  const ts = new Date().toISOString();
+  const payouts = [];
+  let allocated = 0;
+
+  contract.recipients.forEach((rec, idx) => {
+    const shareAmount =
+      idx === contract.recipients.length - 1
+        ? Number((amount - allocated).toFixed(4))
+        : Number(((amount * rec.share_pct) / 100).toFixed(4));
+    allocated += shareAmount;
+
+    const dst = accountsByAddress.get(rec.address);
+    if (dst) {
+      dst.balance = Number((dst.balance + shareAmount).toFixed(4));
+      ensureAssetBalances(dst);
+    }
+
+    const tx = {
+      id: nextTxId++,
+      sender_id: payer.id,
+      sender_address: payer.address,
+      receiver_id: dst?.id ?? null,
+      receiver_address: rec.address,
+      amount: shareAmount,
+      currency_id: 1,
+      currency: 'PI',
+      memo: `Royalti [${rec.share_pct}%]: ${memo || contract.name}`,
+      status: 'pending',
+      timestamp: ts,
+      tx_hash: sha256(`royalty:${contract.id}:${rec.address}:${shareAmount}:${ts}:${idx}`),
+    };
+    transactions.push(tx);
+    payouts.push({
+      address: rec.address,
+      label: rec.label,
+      share_pct: rec.share_pct,
+      amount: shareAmount,
+    });
+  });
+
+  contract.total_distributed = Number((contract.total_distributed + amount).toFixed(4));
+  const dist = {
+    id: nextDistId++,
+    contract_id: contract.id,
+    contract_name: contract.name,
+    payer_address: payer.address,
+    total_amount: amount,
+    payouts,
+    timestamp: ts,
+  };
+  royaltyDistributions.push(dist);
+
+  return res.json({
+    message: `Distribusi ${amount} PI melalui "${contract.name}" berhasil dikirim ke ${payouts.length} penerima.`,
+    distribution: dist,
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 19. Performance Stress Benchmark Simulator (performance_optimizer.py)
+// ---------------------------------------------------------------------------
+app.post('/api/benchmark/run', (req, res) => {
+  const op = String(req.body?.operation || 'sha256').trim();
+  const iterations = Math.max(20, Math.min(2000, Math.floor(Number(req.body?.iterations) || 250)));
+  const validOps = ['sha256', 'strkey_validate', 'ed25519_keygen', 'scp_quorum'];
+  if (!validOps.includes(op)) {
+    return res.status(400).json({ error: 'Operasi benchmark tidak valid.' });
+  }
+  const effectiveIterations = op === 'ed25519_keygen' ? Math.min(iterations, 120) : iterations;
+  const sampleAddr = Array.from(accountsByAddress.keys())[0] || '';
+  const latencies = [];
+  const startTotal = process.hrtime.bigint();
+
+  for (let i = 0; i < effectiveIterations; i++) {
+    const t0 = process.hrtime.bigint();
+    if (op === 'sha256') {
+      sha256(`pinexus-bench-${i}-${startTotal}`);
+    } else if (op === 'strkey_validate') {
+      isValidStellarAddress(sampleAddr);
+    } else if (op === 'ed25519_keygen') {
+      crypto.generateKeyPairSync('ed25519');
+    } else if (op === 'scp_quorum') {
+      const n = Math.max(4, nodes.size);
+      const f = Math.floor((n - 1) / 3);
+      const _q = n - f;
+      void _q;
+      crypto.createHash('sha256').update(`${n}:${f}:${i}`).digest('hex');
+    }
+    const elapsedMs = Number(process.hrtime.bigint() - t0) / 1e6;
+    latencies.push(elapsedMs);
+  }
+
+  const totalMs = Number(process.hrtime.bigint() - startTotal) / 1e6;
+  const sorted = [...latencies].sort((a, b) => a - b);
+  const pct = (p) => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] || 0;
+  const mem = process.memoryUsage();
+
+  // Build 8-bucket histogram
+  const maxLat = Math.max(0.001, sorted[sorted.length - 1] || 0.001);
+  const buckets = Array.from({ length: 8 }, (_, idx) => ({
+    label: `${((idx / 8) * maxLat).toFixed(3)}ms`,
+    count: 0,
+  }));
+  for (const val of latencies) {
+    const bIdx = Math.min(7, Math.floor((val / maxLat) * 8));
+    buckets[bIdx].count += 1;
+  }
+
+  return res.json({
+    operation: op,
+    iterations: effectiveIterations,
+    total_ms: Number(totalMs.toFixed(2)),
+    ops_per_sec: Number(((effectiveIterations / Math.max(0.001, totalMs)) * 1000).toFixed(0)),
+    p50_ms: Number(pct(0.5).toFixed(4)),
+    p95_ms: Number(pct(0.95).toFixed(4)),
+    p99_ms: Number(pct(0.99).toFixed(4)),
+    heap_mb: Number((mem.heapUsed / 1048576).toFixed(2)),
+    rss_mb: Number((mem.rss / 1048576).toFixed(2)),
+    histogram: buckets,
+    measured_at: new Date().toISOString(),
   });
 });
 
