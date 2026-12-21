@@ -1,0 +1,5 @@
+{
+  "name": "Pi Nexus Autonomous Banking Network",
+  "description": "Node.js Express migration of the Pi Nexus Autonomous Banking Network with banking account endpoints, transaction ledger, blockchain explorer, and Quantum Nexus Protocol web frontend.",
+  "requestFramePermissions": []
+}

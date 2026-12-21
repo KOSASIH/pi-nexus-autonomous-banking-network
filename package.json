@@ -1,39 +1,22 @@
 {
-      "name": "decentralized-banking",
-      "version": "2.0.0",
-      "description": "A cutting-edge decentralized autonomous banking platform with quantum resistance and AI analytics.",
-      "main": "app.js",
-      "scripts": {
-        "start": "node app.js",
-        "build": "webpack --mode production",
-        "test": "mocha test/**/*.test.js"
-      },
-      "dependencies": {
-        "axios": "^1.6.7",
-        "bootstrap": "^5.3.2",
-        "express": "^4.19.2",
-        "jsonwebtoken": "^9.0.2",
-        "morgan": "^1.10.0",
-        "nodemon": "^3.1.0",
-        "react": "^18.2.0",
-        "react-dom": "^18.2.0",
-        "react-router-dom": "^6.22.3",
-        "web3": "^4.5.0",
-        "bcrypt": "^5.1.1",
-        "mongodb": "^6.5.0",
-        "validator": "^13.11.0"
-      },
-      "devDependencies": {
-        "@babel/core": "^7.24.0",
-        "@babel/preset-env": "^7.24.0",
-        "@babel/preset-react": "^7.23.3",
-        "babel-loader": "^9.1.3",
-        "css-loader": "^6.10.0",
-        "html-webpack-plugin": "^5.6.0",
-        "mocha": "^10.3.0",
-        "style-loader": "^3.3.4",
-        "webpack": "^5.90.3",
-        "webpack-cli": "^5.1.4"
-      }
-    }
-    
+  "name": "pi-nexus-autonomous-banking-network",
+  "version": "1.0.0",
+  "description": "Pi Nexus Autonomous Banking Network migrated to Node.js and Express",
+  "type": "module",
+  "main": "server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node --check server.js",
+    "lint": "node --check server.js && node --check public/app.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2"
+  }
+}
