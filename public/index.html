@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=8">
-  <script src="app.js?v=8" defer></script>
+  <link rel="stylesheet" href="styles.css?v=9">
+  <script src="app.js?v=9" defer></script>
 </head>
 <body>
   <canvas id="galaxy-canvas" aria-hidden="true"></canvas>
@@ -54,6 +54,10 @@
           <button type="button" class="sidebar-item" data-nav="dompet" title="Dompet SCP">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M16 12h2M2 9h20"/></svg>
             <span class="sidebar-label">Dompet SCP</span>
+          </button>
+          <button type="button" class="sidebar-item" data-nav="founder" title="Dompet Founder · KOSASIH">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.9 6.26L22 9.27l-5 4.87L18.18 22 12 18.27 5.82 22 7 14.14l-5-4.87 7.1-1.01L12 2z"/></svg>
+            <span class="sidebar-label">Founder Vault</span>
           </button>
           <button type="button" class="sidebar-item" data-nav="konsensus" title="Konsensus">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M10.5 7.2 6.5 15.8M13.5 7.2l4 8.6M7.5 18h9"/></svg>
@@ -114,6 +118,10 @@
           <button type="button" class="sidebar-item" data-nav="likuiditas" title="Likuiditas AMM (x·y=k)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
             <span class="sidebar-label">Likuiditas AMM</span>
+          </button>
+          <button type="button" class="sidebar-item" data-nav="vesting" title="Vesting Token & Time-Lock">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+            <span class="sidebar-label">Vesting &amp; Kunci</span>
           </button>
         </div>
 
@@ -247,6 +255,21 @@
               <div class="kpi-label">Blok Tervalidasi</div>
               <div class="kpi-value"><span id="kpi-blocks">-</span><span class="kpi-unit">blok</span></div>
               <div class="kpi-note">Rantai hash SHA-256 terverifikasi</div>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top:20px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:16px;">
+            <div>
+              <div class="kpi-label" style="color:#F59E0B;">Registri Otoritas Genesis · Founder Resmi</div>
+              <div style="font-size:1.05rem; font-weight:700; color:#FFFFFF; margin-top:4px;">
+                <span id="obs-founder-name">KOSASIH</span>
+                <span class="text-muted" style="font-weight:400; margin-left:8px; font-size:0.9rem;" id="obs-founder-email">kosasihg88@gmail.com</span>
+              </div>
+              <div class="mono text-dim" style="font-size:0.78rem; margin-top:4px; word-break:break-all;" id="obs-founder-addr">Memuat alamat SCP Founder...</div>
+            </div>
+            <div class="toolbar-group">
+              <button type="button" class="btn btn-secondary btn-sm" id="obs-copy-founder-btn">Salin Alamat</button>
+              <button type="button" class="btn btn-primary btn-sm" data-nav="founder">Buka Founder Vault</button>
             </div>
           </div>
 
@@ -2441,6 +2464,197 @@
                   <tbody id="webhooks-body"></tbody>
                 </table>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW: FOUNDER VAULT & GENESIS AUTHORITY (KOSASIH)
+        ================================================================ -->
+        <section class="view" id="view-founder" data-view="founder">
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">Genesis Authority &amp; Verified StrKey Registry</p>
+              <h1 class="section-title">Founder Vault — KOSASIH</h1>
+              <p class="section-desc">
+                Dompet resmi pendiri jaringan Pi Nexus pada protokol Stellar Consensus (SCP) dengan identitas terverifikasi DID, alokasi Genesis, bagi hasil royalti, dan arsip dekrit protokol.
+              </p>
+            </div>
+            <div class="toolbar-group">
+              <button type="button" class="btn btn-secondary" id="founder-copy-addr-btn">Salin Alamat SCP</button>
+              <button type="button" class="btn btn-primary" id="founder-activate-btn">Jadikan Dompet Aktif</button>
+            </div>
+          </div>
+
+          <div class="kpi-strip" style="margin-top:0; margin-bottom:24px;">
+            <div class="kpi-cell">
+              <div class="kpi-label">Saldo Genesis Founder (PI)</div>
+              <div class="kpi-value"><span id="founder-bal-pi">-</span><span class="kpi-unit">PI</span></div>
+              <div class="kpi-note" id="founder-strkey-status">Memeriksa StrKey Ed25519...</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Aset Multi-Mata Uang</div>
+              <div class="kpi-value"><span id="founder-bal-usd">-</span><span class="kpi-unit">USD</span></div>
+              <div class="kpi-note"><span id="founder-bal-eth">-</span> ETH tersedia</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Kontrak Royalti &amp; Vesting</div>
+              <div class="kpi-value"><span id="founder-royalty-count">0</span><span class="kpi-unit">kontrak</span></div>
+              <div class="kpi-note"><span id="founder-vesting-count">0</span> jadwal vesting terkait</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Dekrit Genesis</div>
+              <div class="kpi-value"><span id="founder-decree-count">0</span><span class="kpi-unit">dok</span></div>
+              <div class="kpi-note"><span id="founder-tx-count">0</span> transaksi ledger</div>
+            </div>
+          </div>
+
+          <div class="dual-split">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem; margin-bottom:12px;">Profil &amp; Verifikasi Identitas Founder</h2>
+              <div class="form-grid" style="gap:10px;">
+                <div>
+                  <div class="kpi-label">Nama Founder</div>
+                  <div style="font-size:1rem; font-weight:700; color:#FFFFFF;" id="founder-name">KOSASIH</div>
+                </div>
+                <div>
+                  <div class="kpi-label">Email Resmi</div>
+                  <div class="mono" style="font-size:0.9rem; color:#22D3EE;" id="founder-email">kosasihg88@gmail.com</div>
+                </div>
+                <div>
+                  <div class="kpi-label">Peran Jaringan</div>
+                  <div style="font-size:0.9rem; color:#E2E8F0;" id="founder-role">Founder &amp; Lead Architect</div>
+                </div>
+                <div>
+                  <div class="kpi-label">Alamat Dompet SCP (Ed25519 StrKey)</div>
+                  <div class="mono" style="font-size:0.8rem; color:#FFFFFF; word-break:break-all; padding:10px; border:1px solid rgba(255,255,255,0.12); border-radius:6px; background:rgba(7,11,20,0.65);" id="founder-wallet-addr">-</div>
+                </div>
+                <div>
+                  <div class="kpi-label">Identitas Terdesentralisasi (DID)</div>
+                  <div class="mono text-muted" style="font-size:0.75rem; word-break:break-all;" id="founder-did-id">-</div>
+                </div>
+                <div>
+                  <div class="kpi-label">Status Tautan Akun Login</div>
+                  <div id="founder-claim-status" class="text-muted" style="font-size:0.86rem; margin-bottom:8px;">Belum ditautkan ke sesi pengguna.</div>
+                  <div class="toolbar-group">
+                    <button type="button" class="btn btn-secondary btn-sm" id="founder-claim-btn">Tautkan ke Akun Login Saya</button>
+                  </div>
+                  <div id="founder-claim-msg" class="inline-msg" hidden></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem; margin-bottom:10px;">Dekrit Protokol Genesis</h2>
+              <p class="section-desc" style="font-size:0.84rem; margin-bottom:14px;">
+                Hanya akun terautentikasi dengan email Founder resmi (<span class="mono">kosasihg88@gmail.com</span>) yang dapat menerbitkan dekrit baru dengan segel SHA-256.
+              </p>
+              <form id="founder-decree-form" class="form-grid">
+                <div class="field">
+                  <label for="decree-title">Judul Dekrit</label>
+                  <input type="text" id="decree-title" placeholder="contoh: Pembaruan Parameter Kuorum v2" required>
+                </div>
+                <div class="field">
+                  <label for="decree-content">Isi Pernyataan</label>
+                  <textarea id="decree-content" rows="2" placeholder="Tuliskan ketetapan protokol..." required></textarea>
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">Terbitkan Dekrit Bersegel SHA-256</button>
+              </form>
+              <div id="decree-msg" class="inline-msg" hidden></div>
+              <div id="founder-decrees-list" style="margin-top:16px;"></div>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top:20px;">
+            <h2 class="section-title" style="font-size:1.15rem; margin-bottom:10px;">Aktivitas Ledger Dompet Founder Terbaru</h2>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Pengirim</th>
+                    <th>Penerima</th>
+                    <th class="num">Nominal</th>
+                    <th>Catatan</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="founder-tx-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW: PROGRAMMABLE TOKEN VESTING & TIME-LOCK VAULTS
+        ================================================================ -->
+        <section class="view" id="view-vesting" data-view="vesting">
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">Time-Lock Smart Contract Vaults</p>
+              <h1 class="section-title">Vesting &amp; Kunci Waktu Token</h1>
+              <p class="section-desc">
+                Atur pelepasan token PI bertahap dengan periode cliff dan durasi linear. Jalankan simulasi waktu untuk menguji pembukaan kunci dan klaim langsung ke saldo dompet penerima.
+              </p>
+            </div>
+          </div>
+
+          <div class="kpi-strip" style="margin-top:0; margin-bottom:24px;">
+            <div class="kpi-cell">
+              <div class="kpi-label">Total Terkunci</div>
+              <div class="kpi-value"><span id="vest-total-locked">0</span><span class="kpi-unit">PI</span></div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Siap Diklaim</div>
+              <div class="kpi-value"><span id="vest-total-claimable">0</span><span class="kpi-unit">PI</span></div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Sudah Dicairkan</div>
+              <div class="kpi-value"><span id="vest-total-claimed">0</span><span class="kpi-unit">PI</span></div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Jadwal Aktif</div>
+              <div class="kpi-value"><span id="vest-count">0</span><span class="kpi-unit">jadwal</span></div>
+            </div>
+          </div>
+
+          <div class="dual-split">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem; margin-bottom:12px;">Buat Jadwal Vesting Baru</h2>
+              <form id="vesting-form" class="form-grid">
+                <div class="field">
+                  <label for="vest-label">Nama Program Vesting</label>
+                  <input type="text" id="vest-label" placeholder="contoh: Cadangan Pengembangan Kuartal III" required>
+                </div>
+                <div class="field">
+                  <label for="vest-beneficiary">Alamat Penerima (SCP G...)</label>
+                  <input type="text" id="vest-beneficiary" class="mono" placeholder="G..." required>
+                </div>
+                <div class="field">
+                  <label for="vest-source">Alamat Pendana (Opsional, memotong saldo PI)</label>
+                  <input type="text" id="vest-source" class="mono" placeholder="G... (kosongkan untuk alokasi protokol)">
+                </div>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="vest-amount">Total Token (PI)</label>
+                    <input type="number" id="vest-amount" step="0.01" min="1" value="1000" required>
+                  </div>
+                  <div class="field">
+                    <label for="vest-cliff">Cliff (hari)</label>
+                    <input type="number" id="vest-cliff" step="1" min="0" value="30" required>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="vest-duration">Durasi Linear Total (hari)</label>
+                  <input type="number" id="vest-duration" step="1" min="1" value="180" required>
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">Kunci Jadwal Vesting</button>
+              </form>
+              <div id="vest-msg" class="inline-msg" hidden></div>
+            </div>
+
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem; margin-bottom:10px;">Daftar Vault Vesting &amp; Pencairan</h2>
+              <div id="vesting-list"></div>
             </div>
           </div>
         </section>

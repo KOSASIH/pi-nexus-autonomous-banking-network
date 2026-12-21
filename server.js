@@ -169,6 +169,7 @@ function sanitizeUser(user) {
     username: user.username,
     email: user.email,
     wallet_address: user.wallet_address,
+    is_founder: Boolean(user.is_founder),
     created_at: user.created_at,
   };
 }
@@ -195,6 +196,10 @@ function sanitizeAccount(account) {
     user_id: account.user_id ?? null,
     user_identity: account.user_identity,
     username: account.username,
+    owner_name: account.owner_name || null,
+    owner_email: account.owner_email || null,
+    account_type: account.account_type || 'standard',
+    is_founder: Boolean(account.is_founder),
     address: account.address,
     wallet_address: account.wallet_address,
     balance: balances.PI,
@@ -1836,6 +1841,25 @@ let nextRoyaltyId = 1;
 let nextDistId = 1;
 let nextEventId = 1;
 let nextWebhookId = 1;
+let nextDecreeId = 1;
+let nextVestingId = 1;
+
+const FOUNDER_NAME = 'KOSASIH';
+const FOUNDER_EMAIL = 'kosasihg88@gmail.com';
+const FOUNDER_SEED_LABEL = 'pinexus-founder-kosasih-kosasihg88@gmail.com-ed25519-v1';
+const founderProfile = {
+  name: FOUNDER_NAME,
+  email: FOUNDER_EMAIL,
+  role: 'Founder & Lead Architect',
+  wallet_address: generateStellarAddress(FOUNDER_SEED_LABEL),
+  account_id: null,
+  did_id: null,
+  genesis_tx_hash: null,
+  genesis_allocation_pi: 250000,
+  verified: true,
+  linked_user_id: null,
+  established_at: null,
+};
 
 const proposals = [];
 const automationRules = [];
@@ -1850,6 +1874,8 @@ const ammPools = [];
 const networkEvents = [];
 const webhookSubscriptions = [];
 const webhookDeliveries = [];
+const founderDecrees = [];
+const vestingSchedules = [];
 const impactPools = [
   {
     id: 'pool-green-node',
@@ -1882,6 +1908,17 @@ const bridgeTransfers = [];
 const didIdentities = [];
 
 const RBAC_PERMISSIONS = {
+  founder: [
+    'transfer',
+    'approve_loan',
+    'mine_block',
+    'manage_compliance',
+    'scale_cluster',
+    'governance_execute',
+    'manage_rbac',
+    'issue_decree',
+    'manage_vesting',
+  ],
   admin: [
     'transfer',
     'approve_loan',
@@ -1925,11 +1962,106 @@ function issueDidRecord(label, role = 'member') {
   return record;
 }
 
+function ensureFounderWalletSeeded() {
+  const seedList = Array.from(accountsById.values());
+  const treasury = seedList[0];
+  const founderAddr = founderProfile.wallet_address || generateStellarAddress(FOUNDER_SEED_LABEL);
+  founderProfile.wallet_address = founderAddr;
+
+  let founderAcc = accountsByAddress.get(founderAddr);
+  if (!founderAcc) {
+    const ts = new Date().toISOString();
+    founderAcc = {
+      id: nextAccountId++,
+      user_id: founderProfile.linked_user_id || null,
+      user_identity: 'founder-kosasih',
+      username: 'kosasih_founder',
+      owner_name: FOUNDER_NAME,
+      owner_email: FOUNDER_EMAIL,
+      account_type: 'founder',
+      is_founder: true,
+      address: founderAddr,
+      wallet_address: founderAddr,
+      address_format: 'stellar-scp-ed25519',
+      balance: founderProfile.genesis_allocation_pi,
+      balances: { PI: founderProfile.genesis_allocation_pi, USD: 15000, ETH: 25 },
+      currency_id: 1,
+      created_at: ts,
+    };
+    accountsByAddress.set(founderAddr, founderAcc);
+    accountsById.set(founderAcc.id, founderAcc);
+    founderProfile.account_id = founderAcc.id;
+    founderProfile.established_at = ts;
+
+    if (treasury) {
+      const fTx = {
+        id: nextTxId++,
+        sender_id: treasury.id,
+        sender_address: treasury.address,
+        receiver_id: founderAcc.id,
+        receiver_address: founderAcc.address,
+        amount: founderProfile.genesis_allocation_pi,
+        currency_id: 1,
+        currency: 'PI',
+        memo: `Alokasi Genesis Founder — ${FOUNDER_NAME} (${FOUNDER_EMAIL})`,
+        status: 'confirmed',
+        timestamp: ts,
+        tx_hash: sha256(`founder-genesis:${founderAddr}:${FOUNDER_EMAIL}:${ts}`),
+      };
+      transactions.push(fTx);
+      createBlock([fTx]);
+      founderProfile.genesis_tx_hash = fTx.tx_hash;
+    }
+  } else {
+    founderAcc.owner_name = FOUNDER_NAME;
+    founderAcc.owner_email = FOUNDER_EMAIL;
+    founderAcc.account_type = 'founder';
+    founderAcc.is_founder = true;
+    founderProfile.account_id = founderAcc.id;
+    if (!founderProfile.established_at) founderProfile.established_at = founderAcc.created_at;
+  }
+
+  rbacAssignments.set(founderAddr, 'founder');
+
+  const existingDid = didIdentities.find((d) => d.label.includes('KOSASIH') || d.stellar_address === founderAddr);
+  if (!existingDid) {
+    const issuedAt = new Date().toISOString();
+    const did = `did:stellar:${founderAddr}`;
+    const claim = JSON.stringify({
+      did,
+      label: `${FOUNDER_NAME} — Founder & Lead Architect`,
+      email: FOUNDER_EMAIL,
+      role: 'founder',
+      issued_at: issuedAt,
+    });
+    const record = {
+      id: nextDidId++,
+      did,
+      label: `${FOUNDER_NAME} — Founder & Lead Architect`,
+      email: FOUNDER_EMAIL,
+      role: 'founder',
+      stellar_address: founderAddr,
+      public_key_spki_pem: null,
+      claim_payload: claim,
+      signature_hex: sha256(`did-genesis-seal:${claim}`),
+      status: 'active',
+      issued_at: issuedAt,
+    };
+    didIdentities.unshift(record);
+    founderProfile.did_id = record.did;
+  } else {
+    founderProfile.did_id = existingDid.did;
+  }
+
+  return founderAcc;
+}
+
 function seedUpgradeData() {
   const seedList = Array.from(accountsById.values());
   const treasury = seedList[0];
   const member = seedList[1];
   const meridian = seedList[2];
+  const founderAcc = ensureFounderWalletSeeded();
 
   if (proposals.length === 0 && member && meridian) {
     proposals.push({
@@ -2105,9 +2237,10 @@ function seedUpgradeData() {
       id: nextRoyaltyId++,
       name: 'Distribusi Biaya Protokol Pi Nexus',
       recipients: [
-        { address: treasury.address, label: 'pinexus-treasury', share_pct: 50 },
-        { address: meridian.address, label: 'meridian-desk', share_pct: 30 },
-        { address: member.address, label: 'quantum-member', share_pct: 20 },
+        { address: treasury.address, label: 'pinexus-treasury', share_pct: 40 },
+        { address: founderAcc.address, label: 'KOSASIH (Founder)', share_pct: 30 },
+        { address: meridian.address, label: 'meridian-desk', share_pct: 20 },
+        { address: member.address, label: 'quantum-member', share_pct: 10 },
       ],
       total_distributed: 0,
       created_at: new Date().toISOString(),
@@ -2177,6 +2310,57 @@ function seedUpgradeData() {
       }
     );
   }
+
+  if (founderDecrees.length === 0) {
+    const ts = new Date().toISOString();
+    const content = `Dompet Founder resmi Pi Nexus Autonomous Banking Network ditetapkan atas nama ${FOUNDER_NAME} (${FOUNDER_EMAIL}) pada alamat SCP ${founderAcc.address}.`;
+    founderDecrees.push({
+      id: nextDecreeId++,
+      code: 'GEN-001',
+      title: 'Penetapan Dompet Genesis Founder',
+      content,
+      issued_by: FOUNDER_NAME,
+      issuer_email: FOUNDER_EMAIL,
+      issuer_address: founderAcc.address,
+      seal_hash: sha256(`GEN-001:${founderAcc.address}:${content}:${ts}`),
+      created_at: ts,
+    });
+  }
+
+  if (vestingSchedules.length === 0 && founderAcc && meridian) {
+    const dayMs = 86400000;
+    const now = Date.now();
+    vestingSchedules.push(
+      {
+        id: nextVestingId++,
+        label: 'Vesting Genesis Founder KOSASIH',
+        beneficiary_name: FOUNDER_NAME,
+        beneficiary_address: founderAcc.address,
+        source_address: treasury ? treasury.address : founderAcc.address,
+        total_amount: 40000,
+        claimed_amount: 0,
+        cliff_days: 90,
+        duration_days: 360,
+        simulated_extra_days: 120,
+        start_time: new Date(now - 30 * dayMs).toISOString(),
+        created_at: new Date(now).toISOString(),
+      },
+      {
+        id: nextVestingId++,
+        label: 'Hibah Validator Meridian Lintas-Orbit',
+        beneficiary_name: 'meridian_desk',
+        beneficiary_address: meridian.address,
+        source_address: treasury ? treasury.address : meridian.address,
+        total_amount: 6000,
+        claimed_amount: 0,
+        cliff_days: 30,
+        duration_days: 180,
+        simulated_extra_days: 60,
+        start_time: new Date(now - 15 * dayMs).toISOString(),
+        created_at: new Date(now).toISOString(),
+      }
+    );
+  }
 }
 
 // Atomic JSON Snapshot Persistence
@@ -2217,7 +2401,10 @@ function serializeState() {
       nextDistId,
       nextEventId,
       nextWebhookId,
+      nextDecreeId,
+      nextVestingId,
     },
+    founderProfile,
     users: Array.from(users.entries()),
     accounts: Array.from(accountsById.entries()),
     transactions,
@@ -2252,6 +2439,8 @@ function serializeState() {
     networkEvents,
     webhookSubscriptions,
     webhookDeliveries,
+    founderDecrees,
+    vestingSchedules,
   };
 }
 
@@ -2308,6 +2497,14 @@ function loadSnapshotIfExists() {
     if (c.nextDistId) nextDistId = c.nextDistId;
     if (c.nextEventId) nextEventId = c.nextEventId;
     if (c.nextWebhookId) nextWebhookId = c.nextWebhookId;
+    if (c.nextDecreeId) nextDecreeId = c.nextDecreeId;
+    if (c.nextVestingId) nextVestingId = c.nextVestingId;
+    if (data.founderProfile && typeof data.founderProfile === 'object') {
+      Object.assign(founderProfile, data.founderProfile, {
+        name: FOUNDER_NAME,
+        email: FOUNDER_EMAIL,
+      });
+    }
 
     users.clear();
     usersByEmail.clear();
@@ -2373,6 +2570,8 @@ function loadSnapshotIfExists() {
     replaceArr(networkEvents, data.networkEvents);
     replaceArr(webhookSubscriptions, data.webhookSubscriptions);
     replaceArr(webhookDeliveries, data.webhookDeliveries);
+    replaceArr(founderDecrees, data.founderDecrees);
+    replaceArr(vestingSchedules, data.vestingSchedules);
 
     persistenceMeta.restored_from_disk = true;
     persistenceMeta.last_saved_at = data.saved_at || new Date().toISOString();
@@ -2396,7 +2595,10 @@ if (!didRestore) {
   oracleFeeds.length === 0 ||
   royaltyContracts.length === 0 ||
   ammPools.length === 0 ||
-  networkEvents.length === 0
+  networkEvents.length === 0 ||
+  !accountsByAddress.has(founderProfile.wallet_address) ||
+  founderDecrees.length === 0 ||
+  vestingSchedules.length === 0
 ) {
   seedUpgradeData();
   saveSnapshotNow();
@@ -4327,11 +4529,306 @@ app.delete('/api/webhooks/:id', (req, res) => {
 // ---------------------------------------------------------------------------
 app.get('/api/system/export-backup', (_req, res) => {
   const snap = serializeState();
-  // Never export user password hashes in portable backups
+  // Never export user password hashes or raw webhook secrets in portable backups
   snap.users = snap.users.map(([id, u]) => [id, sanitizeUser(u)]);
+  snap.webhookSubscriptions = (snap.webhookSubscriptions || []).map((w) => ({
+    id: w.id,
+    name: w.name,
+    url: w.url,
+    event_type: w.event_type,
+    secret_preview: w.secret ? `${String(w.secret).slice(0, 6)}••••••` : '',
+    created_at: w.created_at,
+  }));
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="pinexus-backup.json"');
   return res.send(JSON.stringify(snap, null, 2));
+});
+
+// ---------------------------------------------------------------------------
+// 23. Founder Wallet & Genesis Authority Registry (KOSASIH)
+// ---------------------------------------------------------------------------
+app.get('/api/founder', (_req, res) => {
+  const acc = accountsByAddress.get(founderProfile.wallet_address);
+  const balances = acc ? ensureAssetBalances(acc) : { PI: 0, USD: 0, ETH: 0 };
+  const recentTx = transactions
+    .filter(
+      (t) =>
+        t.sender_address === founderProfile.wallet_address ||
+        t.receiver_address === founderProfile.wallet_address
+    )
+    .slice(-8)
+    .reverse();
+
+  return res.json({
+    founder: {
+      name: founderProfile.name,
+      email: founderProfile.email,
+      role: founderProfile.role,
+      wallet_address: founderProfile.wallet_address,
+      strkey_valid: isValidStellarAddress(founderProfile.wallet_address),
+      address_format: 'Stellar Consensus Protocol (SCP) StrKey Ed25519',
+      account_id: founderProfile.account_id,
+      did_id: founderProfile.did_id,
+      genesis_tx_hash: founderProfile.genesis_tx_hash,
+      genesis_allocation_pi: founderProfile.genesis_allocation_pi,
+      verified: founderProfile.verified,
+      linked_user_id: founderProfile.linked_user_id,
+      established_at: founderProfile.established_at,
+      balances,
+    },
+    stats: {
+      royalty_contracts: royaltyContracts.filter((c) =>
+        c.recipients.some((r) => r.address === founderProfile.wallet_address)
+      ).length,
+      vesting_schedules: vestingSchedules.filter(
+        (v) => v.beneficiary_address === founderProfile.wallet_address
+      ).length,
+      decrees_count: founderDecrees.length,
+      total_tx_count: transactions.filter(
+        (t) =>
+          t.sender_address === founderProfile.wallet_address ||
+          t.receiver_address === founderProfile.wallet_address
+      ).length,
+    },
+    recent_transactions: recentTx,
+    decrees: [...founderDecrees].reverse(),
+  });
+});
+
+app.post('/api/founder/claim', requireAuth, (req, res) => {
+  if (String(req.user.email || '').toLowerCase() !== FOUNDER_EMAIL.toLowerCase()) {
+    return res.status(403).json({
+      error: `Hanya akun terautentikasi dengan email Founder resmi (${FOUNDER_EMAIL}) yang dapat menautkan Dompet Founder.`,
+    });
+  }
+  const acc = accountsByAddress.get(founderProfile.wallet_address);
+  if (!acc) return res.status(404).json({ error: 'Dompet Founder belum diinisialisasi.' });
+
+  founderProfile.linked_user_id = req.user.id;
+  acc.user_id = req.user.id;
+  req.user.is_founder = true;
+
+  logCompliance('FOUNDER', `Dompet Founder ditautkan ke pengguna ${req.user.username}`, req.user.email);
+  pushNetworkEvent(
+    'info',
+    'Founder',
+    'Akun Founder Terverifikasi & Ditautkan',
+    `${FOUNDER_NAME} (${FOUNDER_EMAIL}) menautkan akun ke Dompet Genesis ${founderProfile.wallet_address.slice(0, 10)}...`
+  );
+
+  return res.json({
+    message: `Dompet Founder ${FOUNDER_NAME} berhasil ditautkan ke akun ${req.user.email}.`,
+    founder_wallet_address: founderProfile.wallet_address,
+    user: sanitizeUser(req.user),
+  });
+});
+
+app.post('/api/founder/decrees', requireAuth, (req, res) => {
+  if (String(req.user.email || '').toLowerCase() !== FOUNDER_EMAIL.toLowerCase()) {
+    return res.status(403).json({
+      error: `Hanya Founder resmi (${FOUNDER_EMAIL}) yang dapat menerbitkan dekrit jaringan.`,
+    });
+  }
+  const title = String(req.body?.title || '').trim();
+  const content = String(req.body?.content || '').trim();
+  if (!title || !content) {
+    return res.status(400).json({ error: 'Judul dan isi dekrit wajib diisi.' });
+  }
+  const ts = new Date().toISOString();
+  const code = `GEN-${String(nextDecreeId).padStart(3, '0')}`;
+  const decree = {
+    id: nextDecreeId++,
+    code,
+    title: title.slice(0, 120),
+    content: content.slice(0, 1000),
+    issued_by: FOUNDER_NAME,
+    issuer_email: FOUNDER_EMAIL,
+    issuer_address: founderProfile.wallet_address,
+    seal_hash: sha256(`${code}:${founderProfile.wallet_address}:${content}:${ts}`),
+    created_at: ts,
+  };
+  founderDecrees.push(decree);
+  pushNetworkEvent('info', 'Founder', `Dekrit ${code}: ${decree.title}`, `Diterbitkan oleh ${FOUNDER_NAME}.`);
+  return res.status(201).json({
+    message: `Dekrit ${code} berhasil diterbitkan dengan segel SHA-256.`,
+    decree,
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 24. Programmable Token Vesting & Time-Lock Vaults
+// ---------------------------------------------------------------------------
+function enrichVestingSchedule(v) {
+  const dayMs = 86400000;
+  const startMs = new Date(v.start_time).getTime();
+  const realElapsedDays = Math.max(0, (Date.now() - startMs) / dayMs);
+  const effectiveElapsedDays = realElapsedDays + (Number(v.simulated_extra_days) || 0);
+  const cliff = Math.max(0, Number(v.cliff_days) || 0);
+  const duration = Math.max(1, Number(v.duration_days) || 1);
+  const total = Number(v.total_amount) || 0;
+  const claimed = Number(v.claimed_amount) || 0;
+
+  let unlocked = 0;
+  if (effectiveElapsedDays >= duration) {
+    unlocked = total;
+  } else if (effectiveElapsedDays >= cliff) {
+    unlocked = total * (effectiveElapsedDays / duration);
+  }
+  unlocked = Number(Math.min(total, Math.max(claimed, unlocked)).toFixed(4));
+  const claimable = Number(Math.max(0, unlocked - claimed).toFixed(4));
+  const locked = Number(Math.max(0, total - unlocked).toFixed(4));
+  const progressPct = total > 0 ? Number(Math.min(100, (unlocked / total) * 100).toFixed(1)) : 0;
+
+  let status = 'vesting';
+  if (claimed >= total - 0.0001) status = 'completed';
+  else if (effectiveElapsedDays < cliff) status = 'cliff_locked';
+
+  return {
+    ...v,
+    elapsed_days: Number(effectiveElapsedDays.toFixed(1)),
+    unlocked_amount: unlocked,
+    claimable_amount: claimable,
+    locked_amount: locked,
+    progress_pct: progressPct,
+    status,
+  };
+}
+
+app.get('/api/vesting', (_req, res) => {
+  const items = vestingSchedules.map(enrichVestingSchedule).reverse();
+  const summary = {
+    total_locked: Number(items.reduce((s, x) => s + x.locked_amount, 0).toFixed(2)),
+    total_claimable: Number(items.reduce((s, x) => s + x.claimable_amount, 0).toFixed(2)),
+    total_claimed: Number(items.reduce((s, x) => s + Number(x.claimed_amount || 0), 0).toFixed(2)),
+    count: items.length,
+  };
+  return res.json({ summary, schedules: items });
+});
+
+app.post('/api/vesting', (req, res) => {
+  const label = String(req.body?.label || '').trim();
+  const beneficiaryAddress = String(req.body?.beneficiary_address || '').trim();
+  const sourceAddress = String(req.body?.source_address || '').trim();
+  const totalAmount = Number(req.body?.total_amount);
+  const cliffDays = Number(req.body?.cliff_days ?? 30);
+  const durationDays = Number(req.body?.duration_days ?? 180);
+
+  if (!label) return res.status(400).json({ error: 'Nama jadwal vesting wajib diisi.' });
+  if (!isValidStellarAddress(beneficiaryAddress) || !accountsByAddress.has(beneficiaryAddress)) {
+    return res.status(400).json({ error: 'Alamat penerima vesting SCP tidak valid atau belum terdaftar.' });
+  }
+  if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
+    return res.status(400).json({ error: 'Total alokasi vesting harus lebih dari 0.' });
+  }
+  if (!Number.isFinite(cliffDays) || cliffDays < 0) {
+    return res.status(400).json({ error: 'Masa cliff tidak boleh negatif.' });
+  }
+  if (!Number.isFinite(durationDays) || durationDays <= 0 || durationDays < cliffDays) {
+    return res.status(400).json({ error: 'Durasi total vesting harus >= masa cliff dan > 0 hari.' });
+  }
+
+  const beneficiary = accountsByAddress.get(beneficiaryAddress);
+  const src = sourceAddress ? accountsByAddress.get(sourceAddress) : null;
+  if (src) {
+    ensureAssetBalances(src);
+    if (src.balances.PI < totalAmount) {
+      return res.status(400).json({ error: 'Saldo PI dompet pendana tidak mencukupi untuk mengunci vesting.' });
+    }
+    src.balances.PI = Number((src.balances.PI - totalAmount).toFixed(4));
+    src.balance = src.balances.PI;
+  }
+
+  const now = new Date().toISOString();
+  const schedule = {
+    id: nextVestingId++,
+    label: label.slice(0, 100),
+    beneficiary_name: beneficiary.owner_name || beneficiary.username || beneficiary.user_identity,
+    beneficiary_address: beneficiary.address,
+    source_address: src ? src.address : founderProfile.wallet_address,
+    total_amount: Number(totalAmount.toFixed(4)),
+    claimed_amount: 0,
+    cliff_days: Math.round(cliffDays),
+    duration_days: Math.round(durationDays),
+    simulated_extra_days: 0,
+    start_time: now,
+    created_at: now,
+  };
+  vestingSchedules.push(schedule);
+
+  pushNetworkEvent(
+    'info',
+    'Vesting',
+    `Jadwal Vesting "${schedule.label}"`,
+    `${schedule.total_amount} PI dikunci (cliff ${schedule.cliff_days}h / durasi ${schedule.duration_days}h).`
+  );
+
+  return res.status(201).json({
+    message: `Jadwal vesting "${schedule.label}" berhasil dibuat.`,
+    schedule: enrichVestingSchedule(schedule),
+  });
+});
+
+app.post('/api/vesting/:id/advance', (req, res) => {
+  const id = Number(req.params.id);
+  const v = vestingSchedules.find((x) => x.id === id);
+  if (!v) return res.status(404).json({ error: 'Jadwal vesting tidak ditemukan.' });
+  const days = Math.min(365, Math.max(1, Number(req.body?.days) || 30));
+  v.simulated_extra_days = (Number(v.simulated_extra_days) || 0) + days;
+  const enriched = enrichVestingSchedule(v);
+  return res.json({
+    message: `Simulasi waktu vesting maju +${days} hari (terbuka: ${enriched.progress_pct}%).`,
+    schedule: enriched,
+  });
+});
+
+app.post('/api/vesting/:id/claim', (req, res) => {
+  const id = Number(req.params.id);
+  const v = vestingSchedules.find((x) => x.id === id);
+  if (!v) return res.status(404).json({ error: 'Jadwal vesting tidak ditemukan.' });
+  const enriched = enrichVestingSchedule(v);
+  if (enriched.claimable_amount <= 0) {
+    return res.status(400).json({ error: 'Belum ada token PI yang dapat diklaim pada jadwal ini.' });
+  }
+  const beneficiary = accountsByAddress.get(v.beneficiary_address);
+  if (!beneficiary) return res.status(404).json({ error: 'Dompet penerima tidak ditemukan.' });
+
+  const claimAmt = enriched.claimable_amount;
+  ensureAssetBalances(beneficiary);
+  beneficiary.balances.PI = Number((beneficiary.balances.PI + claimAmt).toFixed(4));
+  beneficiary.balance = beneficiary.balances.PI;
+  v.claimed_amount = Number((Number(v.claimed_amount || 0) + claimAmt).toFixed(4));
+
+  const ts = new Date().toISOString();
+  const tx = {
+    id: nextTxId++,
+    sender_id: null,
+    sender_address: v.source_address,
+    receiver_id: beneficiary.id,
+    receiver_address: beneficiary.address,
+    amount: claimAmt,
+    currency_id: 1,
+    currency: 'PI',
+    memo: `Klaim Vesting: ${v.label}`,
+    status: 'confirmed',
+    timestamp: ts,
+    tx_hash: sha256(`vesting-claim:${v.id}:${claimAmt}:${ts}`),
+  };
+  transactions.push(tx);
+  createBlock([tx]);
+
+  pushNetworkEvent(
+    'info',
+    'Vesting',
+    `Klaim Vesting ${claimAmt} PI`,
+    `Dicairkan ke ${v.beneficiary_name} dari jadwal "${v.label}".`
+  );
+
+  return res.json({
+    message: `Berhasil mengklaim ${claimAmt} PI ke ${v.beneficiary_name}.`,
+    claimed: claimAmt,
+    schedule: enrichVestingSchedule(v),
+    tx_hash: tx.tx_hash,
+  });
 });
 
 // ---------------------------------------------------------------------------

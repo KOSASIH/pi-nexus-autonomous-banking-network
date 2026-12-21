@@ -57,6 +57,8 @@ const state = {
   unreadEvents: 0,
   webhooks: [],
   webhookDeliveries: [],
+  founderData: null,
+  vestingData: { summary: null, schedules: [] },
 };
 
 // ---------------------------------------------------------------------------
@@ -243,6 +245,7 @@ function renderIdenticon(container, address) {
 const VIEW_TITLES = {
   observatorium: 'Observatorium',
   dompet: 'Dompet SCP',
+  founder: 'Founder Vault',
   konsensus: 'Konsensus',
   'buku-besar': 'Buku Besar',
   pinjaman: 'Pinjaman & Escrow',
@@ -259,6 +262,7 @@ const VIEW_TITLES = {
   oracle: 'Oracle & Asuransi',
   royalti: 'Royalti & Split',
   likuiditas: 'Likuiditas AMM',
+  vesting: 'Vesting & Kunci',
   kuantum: 'Lab Kuantum & ZKP',
   audit: 'Audit Keamanan',
   beban: 'Uji Beban & Kinerja',
@@ -561,6 +565,24 @@ async function refreshEventsAndWebhooks() {
   }
 }
 
+async function refreshFounder() {
+  try {
+    state.founderData = await apiFetch('/api/founder');
+    renderFounderView();
+  } catch (err) {
+    toast(err.message || 'Gagal memuat data Founder Vault.', 'err');
+  }
+}
+
+async function refreshVesting() {
+  try {
+    state.vestingData = await apiFetch('/api/vesting');
+    renderVestingView();
+  } catch (err) {
+    toast(err.message || 'Gagal memuat jadwal vesting.', 'err');
+  }
+}
+
 async function refreshAllData() {
   try {
     const [analytics, accounts, transactions, blocks, nodes, currencies] = await Promise.all([
@@ -579,8 +601,14 @@ async function refreshAllData() {
     state.currencies = currencies;
 
     if (!state.activeWalletAddress && accounts.length > 0) {
-      const preferred = accounts.find((a) => a.user_identity !== 'pinexus-treasury') || accounts[0];
-      setActiveWallet(preferred.address, preferred.user_identity);
+      const preferred =
+        accounts.find((a) => a.is_founder) ||
+        accounts.find((a) => a.user_identity !== 'pinexus-treasury') ||
+        accounts[0];
+      setActiveWallet(
+        preferred.address,
+        preferred.is_founder ? `${preferred.owner_name || 'KOSASIH'} (Founder)` : preferred.user_identity
+      );
     }
 
     renderMetrics();
@@ -596,6 +624,8 @@ async function refreshAllData() {
     renderActiveAssetBalances();
 
     await Promise.all([
+      refreshFounder(),
+      refreshVesting(),
       refreshLoansAndEscrows(),
       refreshRisk(),
       refreshGoals(),
@@ -683,6 +713,7 @@ function setActiveWallet(address, label) {
   setIfEmpty('ins-holder', address);
   setIfEmpty('roy-r1-addr', address);
   setIfEmpty('roy-dist-payer', address);
+  setIfEmpty('vest-beneficiary', address);
   setIfEmpty('amm-account', address);
   const alt = state.accounts.find((a) => a.address !== address);
   if (alt) {
@@ -716,10 +747,14 @@ function renderWalletAccounts() {
     return;
   }
 
-  for (const acc of state.accounts) {
+  const ordered = [...state.accounts].sort((a, b) => Number(Boolean(b.is_founder)) - Number(Boolean(a.is_founder)));
+  for (const acc of ordered) {
     const tr = document.createElement('tr');
     tr.className = 'clickable';
-    appendCell(tr, acc.user_identity);
+    const identityLabel = acc.is_founder
+      ? `${acc.owner_name || 'KOSASIH'} (Founder) · ${acc.owner_email || ''}`
+      : acc.user_identity;
+    appendCell(tr, identityLabel, acc.is_founder ? 'state-text-ok' : '');
     appendCell(tr, acc.address, 'mono');
     appendCell(tr, `${formatNum(acc.balance, 2)} ${acc.currency}`, 'num');
 
@@ -730,12 +765,14 @@ function renderWalletAccounts() {
     useBtn.textContent = 'Gunakan';
     useBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      applyAddressToForms(acc.address, acc.user_identity);
+      applyAddressToForms(acc.address, acc.is_founder ? 'KOSASIH (Founder)' : acc.user_identity);
     });
     actionTd.appendChild(useBtn);
     tr.appendChild(actionTd);
 
-    tr.addEventListener('click', () => applyAddressToForms(acc.address, acc.user_identity));
+    tr.addEventListener('click', () =>
+      applyAddressToForms(acc.address, acc.is_founder ? 'KOSASIH (Founder)' : acc.user_identity)
+    );
     body.appendChild(tr);
   }
 }
@@ -2979,12 +3016,238 @@ function openBlockModal(block) {
   ]);
 }
 
+function renderFounderView() {
+  const data = state.founderData;
+  if (!data || !data.founder) return;
+  const f = data.founder;
+  const st = data.stats || {};
+
+  const setText = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(val);
+  };
+
+  setText('obs-founder-name', f.name);
+  setText('obs-founder-email', f.email);
+  setText('obs-founder-addr', f.wallet_address);
+
+  setText('founder-name', f.name);
+  setText('founder-email', f.email);
+  setText('founder-role', f.role);
+  setText('founder-wallet-addr', f.wallet_address);
+  setText('founder-did-id', f.did_id || '-');
+  setText('founder-bal-pi', formatNum(f.balances?.PI || 0, 2));
+  setText('founder-bal-usd', formatNum(f.balances?.USD || 0, 2));
+  setText('founder-bal-eth', formatNum(f.balances?.ETH || 0, 4));
+  setText('founder-strkey-status', f.strkey_valid ? 'StrKey Ed25519 · CRC16-XModem Valid' : 'Format tidak valid');
+  setText('founder-royalty-count', st.royalty_contracts || 0);
+  setText('founder-vesting-count', st.vesting_schedules || 0);
+  setText('founder-decree-count', st.decrees_count || 0);
+  setText('founder-tx-count', st.total_tx_count || 0);
+
+  const claimStatus = document.getElementById('founder-claim-status');
+  if (claimStatus) {
+    if (f.linked_user_id) {
+      claimStatus.textContent = `Terverifikasi & ditautkan ke ID pengguna #${f.linked_user_id}.`;
+      claimStatus.style.color = '#34D399';
+    } else {
+      claimStatus.textContent = `Belum ditautkan ke sesi login. Masuk menggunakan ${f.email} untuk menautkan akun.`;
+      claimStatus.style.color = '#94A3B8';
+    }
+  }
+
+  const decreeList = document.getElementById('founder-decrees-list');
+  if (decreeList) {
+    decreeList.replaceChildren();
+    for (const d of data.decrees || []) {
+      const row = document.createElement('div');
+      row.className = 'audit-check-row';
+      row.style.flexDirection = 'column';
+      row.style.alignItems = 'flex-start';
+      row.style.gap = '4px';
+
+      const head = document.createElement('div');
+      head.style.fontWeight = '700';
+      head.style.color = '#FFFFFF';
+      head.textContent = `${d.code} · ${d.title}`;
+
+      const body = document.createElement('div');
+      body.className = 'text-muted';
+      body.style.fontSize = '0.84rem';
+      body.textContent = d.content;
+
+      const meta = document.createElement('div');
+      meta.className = 'mono text-dim';
+      meta.style.fontSize = '0.72rem';
+      meta.textContent = `Segel SHA-256: ${String(d.seal_hash || '').slice(0, 24)}... · ${formatTime(d.created_at)}`;
+
+      row.appendChild(head);
+      row.appendChild(body);
+      row.appendChild(meta);
+      decreeList.appendChild(row);
+    }
+  }
+
+  const txBody = document.getElementById('founder-tx-body');
+  if (txBody) {
+    txBody.replaceChildren();
+    const list = data.recent_transactions || [];
+    if (list.length === 0) {
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 5;
+      td.className = 'empty-state';
+      td.textContent = 'Belum ada transaksi pada Dompet Founder.';
+      tr.appendChild(td);
+      txBody.appendChild(tr);
+    } else {
+      for (const tx of list) {
+        const tr = document.createElement('tr');
+        appendCell(tr, shortAddr(tx.sender_address), 'mono');
+        appendCell(tr, shortAddr(tx.receiver_address), 'mono');
+        appendCell(tr, `${formatNum(tx.amount, 2)} ${tx.currency || 'PI'}`, 'num');
+        appendCell(tr, tx.memo || '-');
+        appendCell(tr, tx.status || 'confirmed', tx.status === 'confirmed' ? 'status-confirmed' : 'status-pending');
+        txBody.appendChild(tr);
+      }
+    }
+  }
+}
+
+function renderVestingView() {
+  const data = state.vestingData || { summary: null, schedules: [] };
+  const s = data.summary || { total_locked: 0, total_claimable: 0, total_claimed: 0, count: 0 };
+  const setText = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(val);
+  };
+  setText('vest-total-locked', formatNum(s.total_locked, 2));
+  setText('vest-total-claimable', formatNum(s.total_claimable, 2));
+  setText('vest-total-claimed', formatNum(s.total_claimed, 2));
+  setText('vest-count', s.count);
+
+  const list = document.getElementById('vesting-list');
+  if (!list) return;
+  list.replaceChildren();
+  const schedules = data.schedules || [];
+  if (schedules.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-state';
+    empty.textContent = 'Belum ada jadwal vesting aktif.';
+    list.appendChild(empty);
+    return;
+  }
+
+  for (const v of schedules) {
+    const card = document.createElement('div');
+    card.className = 'oracle-card';
+    card.style.marginBottom = '14px';
+
+    const top = document.createElement('div');
+    top.style.display = 'flex';
+    top.style.justifyContent = 'space-between';
+    top.style.alignItems = 'flex-start';
+    top.style.gap = '12px';
+
+    const titleWrap = document.createElement('div');
+    const title = document.createElement('div');
+    title.style.fontWeight = '700';
+    title.style.color = '#FFFFFF';
+    title.textContent = v.label;
+    const sub = document.createElement('div');
+    sub.className = 'mono text-dim';
+    sub.style.fontSize = '0.75rem';
+    sub.textContent = `${v.beneficiary_name} · ${shortAddr(v.beneficiary_address)}`;
+    titleWrap.appendChild(title);
+    titleWrap.appendChild(sub);
+
+    const statusEl = document.createElement('span');
+    statusEl.className = `mono ${v.status === 'completed' ? 'state-text-ok' : v.status === 'cliff_locked' ? 'status-pending' : 'state-text-ok'}`;
+    statusEl.style.fontSize = '0.72rem';
+    statusEl.style.textTransform = 'uppercase';
+    statusEl.textContent =
+      v.status === 'completed' ? 'Selesai' : v.status === 'cliff_locked' ? 'Terkunci Cliff' : 'Vesting Aktif';
+
+    top.appendChild(titleWrap);
+    top.appendChild(statusEl);
+
+    const barOuter = document.createElement('div');
+    barOuter.style.height = '6px';
+    barOuter.style.background = 'rgba(255,255,255,0.08)';
+    barOuter.style.borderRadius = '3px';
+    barOuter.style.margin = '10px 0';
+    barOuter.style.overflow = 'hidden';
+    const barInner = document.createElement('div');
+    barInner.style.height = '100%';
+    barInner.style.width = `${Math.min(100, Math.max(0, v.progress_pct))}%`;
+    barInner.style.background = 'linear-gradient(90deg, #06b6d4, #22d3ee)';
+    barOuter.appendChild(barInner);
+
+    const metrics = document.createElement('div');
+    metrics.className = 'mono text-muted';
+    metrics.style.fontSize = '0.76rem';
+    metrics.style.display = 'flex';
+    metrics.style.flexWrap = 'wrap';
+    metrics.style.gap = '12px';
+    metrics.textContent =
+      `Progres: ${v.progress_pct}% (${v.elapsed_days}/${v.duration_days}h · cliff ${v.cliff_days}h) · ` +
+      `Siap Klaim: ${formatNum(v.claimable_amount, 2)} PI · Diklaim: ${formatNum(v.claimed_amount, 2)}/${formatNum(v.total_amount, 2)} PI`;
+
+    const actions = document.createElement('div');
+    actions.className = 'toolbar-group';
+    actions.style.marginTop = '10px';
+
+    const advBtn = document.createElement('button');
+    advBtn.type = 'button';
+    advBtn.className = 'btn btn-secondary btn-sm';
+    advBtn.textContent = 'Simulasi +30 Hari';
+    advBtn.disabled = v.status === 'completed';
+    advBtn.addEventListener('click', async () => {
+      try {
+        const res = await apiFetch(`/api/vesting/${v.id}/advance`, {
+          method: 'POST',
+          body: JSON.stringify({ days: 30 }),
+        });
+        toast(res.message);
+        await refreshVesting();
+      } catch (err) {
+        toast(err.message, 'err');
+      }
+    });
+
+    const claimBtn = document.createElement('button');
+    claimBtn.type = 'button';
+    claimBtn.className = 'btn btn-primary btn-sm';
+    claimBtn.textContent = 'Klaim Token';
+    claimBtn.disabled = v.claimable_amount <= 0;
+    claimBtn.addEventListener('click', async () => {
+      try {
+        const res = await apiFetch(`/api/vesting/${v.id}/claim`, { method: 'POST' });
+        toast(res.message);
+        await refreshAllData();
+      } catch (err) {
+        toast(err.message, 'err');
+      }
+    });
+
+    actions.appendChild(advBtn);
+    actions.appendChild(claimBtn);
+
+    card.appendChild(top);
+    card.appendChild(barOuter);
+    card.appendChild(metrics);
+    card.appendChild(actions);
+    list.appendChild(card);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Command Palette (Ctrl/Cmd + K)
 // ---------------------------------------------------------------------------
 const COMMANDS = [
   { label: 'Buka Observatorium', hint: 'Navigasi', run: () => switchView('observatorium') },
   { label: 'Buka Dompet SCP', hint: 'Navigasi', run: () => switchView('dompet') },
+  { label: 'Buka Founder Vault (KOSASIH)', hint: 'Navigasi', run: () => switchView('founder') },
   { label: 'Buka Konsensus & Penjelajah Blok', hint: 'Navigasi', run: () => switchView('konsensus') },
   { label: 'Buka Buku Besar Transaksi', hint: 'Navigasi', run: () => switchView('buku-besar') },
   { label: 'Buka Pinjaman & Kontrak Escrow', hint: 'Navigasi', run: () => switchView('pinjaman') },
@@ -3001,6 +3264,7 @@ const COMMANDS = [
   { label: 'Buka Oracle Harga & Asuransi Parametrik', hint: 'Navigasi', run: () => switchView('oracle') },
   { label: 'Buka Royalti & Bagi Hasil Otomatis', hint: 'Navigasi', run: () => switchView('royalti') },
   { label: 'Buka Pool Likuiditas AMM (x·y=k)', hint: 'Navigasi', run: () => switchView('likuiditas') },
+  { label: 'Buka Vesting & Kunci Waktu Token', hint: 'Navigasi', run: () => switchView('vesting') },
   { label: 'Buka Laboratorium Kuantum & ZKP', hint: 'Navigasi', run: () => switchView('kuantum') },
   { label: 'Buka Audit Keamanan Rantai', hint: 'Navigasi', run: () => switchView('audit') },
   { label: 'Buka Uji Beban & Kinerja', hint: 'Navigasi', run: () => switchView('beban') },
@@ -5047,6 +5311,78 @@ document.addEventListener('DOMContentLoaded', () => {
       toast('Backup snapshot portabel (tanpa hash sandi) berhasil diunduh.');
     } catch (err) {
       toast(err.message, 'err');
+    }
+  });
+
+  // Founder Vault (KOSASIH) & Genesis Decrees
+  document.getElementById('obs-copy-founder-btn')?.addEventListener('click', () => {
+    const addr = state.founderData?.founder?.wallet_address;
+    if (addr) copyText(addr, 'Alamat Dompet Founder');
+  });
+  document.getElementById('founder-copy-addr-btn')?.addEventListener('click', () => {
+    const addr = state.founderData?.founder?.wallet_address;
+    if (addr) copyText(addr, 'Alamat Dompet Founder');
+  });
+  document.getElementById('founder-activate-btn')?.addEventListener('click', () => {
+    const f = state.founderData?.founder;
+    if (f?.wallet_address) {
+      applyAddressToForms(f.wallet_address, `${f.name} (Founder)`);
+      toast(`Dompet Founder ${f.name} diaktifkan pada seluruh formulir.`);
+    }
+  });
+  document.getElementById('founder-claim-btn')?.addEventListener('click', async () => {
+    try {
+      const res = await apiFetch('/api/founder/claim', { method: 'POST' });
+      showInline('founder-claim-msg', res.message);
+      toast(res.message);
+      await refreshFounder();
+      await refreshEventsAndWebhooks();
+    } catch (err) {
+      showInline('founder-claim-msg', err.message, true);
+    }
+  });
+  document.getElementById('founder-decree-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch('/api/founder/decrees', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: document.getElementById('decree-title').value.trim(),
+          content: document.getElementById('decree-content').value.trim(),
+        }),
+      });
+      showInline('decree-msg', res.message);
+      toast(res.message);
+      document.getElementById('decree-title').value = '';
+      document.getElementById('decree-content').value = '';
+      await refreshFounder();
+      await refreshEventsAndWebhooks();
+    } catch (err) {
+      showInline('decree-msg', err.message, true);
+    }
+  });
+
+  // Token Vesting & Time-Lock Vaults
+  document.getElementById('vesting-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch('/api/vesting', {
+        method: 'POST',
+        body: JSON.stringify({
+          label: document.getElementById('vest-label').value.trim(),
+          beneficiary_address: document.getElementById('vest-beneficiary').value.trim(),
+          source_address: document.getElementById('vest-source').value.trim(),
+          total_amount: Number(document.getElementById('vest-amount').value),
+          cliff_days: Number(document.getElementById('vest-cliff').value),
+          duration_days: Number(document.getElementById('vest-duration').value),
+        }),
+      });
+      showInline('vest-msg', res.message);
+      toast(res.message);
+      document.getElementById('vest-label').value = '';
+      await refreshAllData();
+    } catch (err) {
+      showInline('vest-msg', err.message, true);
     }
   });
 
