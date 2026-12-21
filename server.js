@@ -44,16 +44,107 @@ const transactions = []; // array of tx records
 const nodes = new Map(); // id -> node record
 const blocks = []; // array of block records
 
+// ---------------------------------------------------------------------------
+// Stellar Consensus Protocol (SCP) StrKey Ed25519 Address Helpers (SEP-23)
+// ---------------------------------------------------------------------------
+const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const STELLAR_ACCOUNT_VERSION = 6 << 3; // 0x30 -> leading 'G'
+
+function base32Encode(buffer) {
+  let bits = 0;
+  let value = 0;
+  let output = '';
+  for (const byte of buffer) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      output += BASE32_ALPHABET[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) {
+    output += BASE32_ALPHABET[(value << (5 - bits)) & 31];
+  }
+  return output;
+}
+
+function base32Decode(str) {
+  const clean = String(str || '').toUpperCase();
+  if (!/^[A-Z2-7]+$/.test(clean)) return null;
+  let bits = 0;
+  let value = 0;
+  const bytes = [];
+  for (const ch of clean) {
+    const idx = BASE32_ALPHABET.indexOf(ch);
+    if (idx === -1) return null;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      bytes.push((value >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(bytes);
+}
+
+function crc16Xmodem(buffer) {
+  let crc = 0x0000;
+  for (const byte of buffer) {
+    let code = (crc >>> 8) & 0xff;
+    code ^= byte & 0xff;
+    code ^= code >>> 4;
+    crc = (crc << 8) & 0xffff;
+    crc ^= code;
+    code = (code << 5) & 0xffff;
+    crc ^= code;
+    code = (code << 7) & 0xffff;
+    crc ^= code;
+  }
+  return crc;
+}
+
+function encodeStellarPublicKey(rawKey32) {
+  const payload = Buffer.alloc(33);
+  payload[0] = STELLAR_ACCOUNT_VERSION;
+  rawKey32.copy(payload, 1, 0, 32);
+  const checksum = Buffer.alloc(2);
+  checksum.writeUInt16LE(crc16Xmodem(payload), 0);
+  return base32Encode(Buffer.concat([payload, checksum]));
+}
+
+function isValidStellarAddress(address) {
+  if (typeof address !== 'string' || address.length !== 56 || !address.startsWith('G')) {
+    return false;
+  }
+  const decoded = base32Decode(address);
+  if (!decoded || decoded.length !== 35) return false;
+  if (decoded[0] !== STELLAR_ACCOUNT_VERSION) return false;
+  const payload = decoded.subarray(0, 33);
+  const expectedCrc = decoded.readUInt16LE(33);
+  return crc16Xmodem(payload) === expectedCrc;
+}
+
+function generateStellarAddress(seedLabel) {
+  if (seedLabel) {
+    const rawKey = crypto.createHash('sha256').update(seedLabel).digest();
+    return encodeStellarPublicKey(rawKey);
+  }
+  const { publicKey } = crypto.generateKeyPairSync('ed25519');
+  const spkiDer = publicKey.export({ type: 'spki', format: 'der' });
+  const rawKey = spkiDer.subarray(spkiDer.length - 32);
+  return encodeStellarPublicKey(rawKey);
+}
+
 function sha256(input) {
   return crypto.createHash('sha256').update(String(input)).digest('hex');
 }
 
-function generateWalletAddress(prefix = '0x') {
-  return prefix + crypto.randomBytes(20).toString('hex');
+function generateWalletAddress(seedLabel) {
+  return generateStellarAddress(seedLabel);
 }
 
-function generatePiAddress() {
-  return 'PI' + crypto.randomBytes(16).toString('hex').toUpperCase();
+function generatePiAddress(seedLabel) {
+  return generateStellarAddress(seedLabel);
 }
 
 function sanitizeUser(user) {
@@ -103,55 +194,57 @@ function createBlock(txList) {
 
 function seedInitialData() {
   const genesisBlock = createBlock([]);
-  genesisBlock.note = 'Genesis Block - Pi Nexus Autonomous Banking Network';
+  genesisBlock.note = 'Genesis Block - Pi Nexus Autonomous Banking Network (SCP)';
 
   nodes.set('node-1', {
     id: 'node-1',
-    name: 'PiNexus Primary Validator',
+    name: 'PiNexus Primary SCP Validator',
     url: 'https://node-1.pinexus.local',
     region: 'ap-southeast-1',
+    consensus: 'SCP',
     status: 'active',
     registered_at: new Date().toISOString(),
   });
   nodes.set('node-2', {
     id: 'node-2',
-    name: 'QuantumNexus Relay Node',
+    name: 'QuantumNexus SCP Relay Node',
     url: 'https://node-2.pinexus.local',
     region: 'eu-central-1',
+    consensus: 'SCP',
     status: 'active',
     registered_at: new Date().toISOString(),
   });
 
+  const treasuryAddress = generateStellarAddress('pinexus-treasury-ed25519-v1');
   const treasury = {
     id: nextAccountId++,
     user_id: null,
     user_identity: 'pinexus-treasury',
     username: 'treasury',
-    address: 'PI00000000000000000000000000000001',
-    wallet_address: '0x0000000000000000000000000000000000000001',
+    address: treasuryAddress,
+    wallet_address: treasuryAddress,
+    address_format: 'stellar-scp-ed25519',
     balance: 100000,
     currency_id: 1,
     created_at: new Date().toISOString(),
   };
   accountsByAddress.set(treasury.address, treasury);
-  accountsByAddress.set(treasury.wallet_address, treasury);
   accountsById.set(treasury.id, treasury);
 
-  const demoAddr = 'PI00000000000000000000000000000002';
-  const demoWallet = '0x0000000000000000000000000000000000000002';
+  const demoAddress = generateStellarAddress('quantum-member-ed25519-v1');
   const demoAccount = {
     id: nextAccountId++,
     user_id: null,
     user_identity: 'quantum-member',
     username: 'quantum_member',
-    address: demoAddr,
-    wallet_address: demoWallet,
+    address: demoAddress,
+    wallet_address: demoAddress,
+    address_format: 'stellar-scp-ed25519',
     balance: 1250.5,
     currency_id: 1,
     created_at: new Date().toISOString(),
   };
-  accountsByAddress.set(demoAddr, demoAccount);
-  accountsByAddress.set(demoWallet, demoAccount);
+  accountsByAddress.set(demoAddress, demoAccount);
   accountsById.set(demoAccount.id, demoAccount);
 
   const seedTx = {
@@ -203,27 +296,27 @@ app.post('/create-account', (req, res) => {
     return res.status(400).json({ error: 'user_identity is required' });
   }
 
-  const walletAddress = generateWalletAddress();
-  const address = generatePiAddress();
+  const stellarAddress = generateStellarAddress();
   const account = {
     id: nextAccountId++,
     user_id: null,
     user_identity: userIdentity,
     username: userIdentity,
-    address,
-    wallet_address: walletAddress,
+    address: stellarAddress,
+    wallet_address: stellarAddress,
+    address_format: 'stellar-scp-ed25519',
     balance: 0,
     currency_id: 1,
     created_at: new Date().toISOString(),
   };
 
-  accountsByAddress.set(address, account);
-  accountsByAddress.set(walletAddress, account);
+  accountsByAddress.set(stellarAddress, account);
   accountsById.set(account.id, account);
 
   return res.status(201).json({
     account: sanitizeAccount(account),
-    walletAddress,
+    walletAddress: stellarAddress,
+    format: 'stellar-scp-ed25519',
   });
 });
 
@@ -233,6 +326,9 @@ app.post('/deposit-funds', (req, res) => {
 
   if (!accountAddress || !Number.isFinite(amount) || amount <= 0) {
     return res.status(400).json({ error: 'Valid account_address and positive amount are required' });
+  }
+  if (!isValidStellarAddress(accountAddress)) {
+    return res.status(400).json({ error: 'Invalid Stellar SCP StrKey address (expected 56-char G... public key)' });
   }
 
   const account = accountsByAddress.get(accountAddress);
@@ -268,6 +364,9 @@ app.post('/withdraw-funds', (req, res) => {
 
   if (!accountAddress || !Number.isFinite(amount) || amount <= 0) {
     return res.status(400).json({ error: 'Valid account_address and positive amount are required' });
+  }
+  if (!isValidStellarAddress(accountAddress)) {
+    return res.status(400).json({ error: 'Invalid Stellar SCP StrKey address (expected 56-char G... public key)' });
   }
 
   const account = accountsByAddress.get(accountAddress);
@@ -305,6 +404,9 @@ app.get('/get-balance', (req, res) => {
   if (!accountAddress) {
     return res.status(400).json({ error: 'account_address query parameter is required' });
   }
+  if (!isValidStellarAddress(accountAddress)) {
+    return res.status(400).json({ error: 'Invalid Stellar SCP StrKey address (expected 56-char G... public key)' });
+  }
   const account = accountsByAddress.get(accountAddress);
   if (!account) {
     return res.status(404).json({ error: 'Account not found' });
@@ -312,7 +414,17 @@ app.get('/get-balance', (req, res) => {
   return res.json({
     account_address: account.address,
     wallet_address: account.wallet_address,
+    format: 'stellar-scp-ed25519',
     balance: Number(account.balance.toFixed(4)),
+  });
+});
+
+app.get('/api/validate-address', (req, res) => {
+  const address = String(req.query?.address || '').trim();
+  return res.json({
+    address,
+    valid: isValidStellarAddress(address),
+    format: 'stellar-scp-ed25519',
   });
 });
 
@@ -346,14 +458,14 @@ app.post('/api/register', async (req, res) => {
   }
 
   const passwordHash = await bcrypt.hash(password, 10);
-  const walletAddress = generateWalletAddress();
-  const piAddress = generatePiAddress();
+  const stellarAddress = generateWalletAddress();
+  const piAddress = stellarAddress;
   const user = {
     id: nextUserId++,
     username,
     email,
     password_hash: passwordHash,
-    wallet_address: walletAddress,
+    wallet_address: stellarAddress,
     created_at: new Date().toISOString(),
   };
   users.set(user.id, user);
@@ -366,13 +478,13 @@ app.post('/api/register', async (req, res) => {
     user_identity: username,
     username,
     address: piAddress,
-    wallet_address: walletAddress,
+    wallet_address: stellarAddress,
+    address_format: 'stellar-scp-ed25519',
     balance: 100, // initial sandbox balance for newly registered users
     currency_id: 1,
     created_at: new Date().toISOString(),
   };
   accountsByAddress.set(piAddress, account);
-  accountsByAddress.set(walletAddress, account);
   accountsById.set(account.id, account);
 
   const accessToken = jwt.sign({ sub: user.id, username: user.username }, JWT_SECRET, {
@@ -470,6 +582,9 @@ app.post('/api/make_payment', requireAuth, (req, res) => {
 
   if (!Number.isFinite(amount) || amount <= 0) {
     return res.status(400).json({ error: 'Positive amount is required' });
+  }
+  if (receiverAddress && !isValidStellarAddress(receiverAddress)) {
+    return res.status(400).json({ error: 'Invalid Stellar SCP StrKey address (expected 56-char G... public key)' });
   }
 
   const senderAccount = Array.from(accountsById.values()).find((a) => a.user_id === req.user.id);

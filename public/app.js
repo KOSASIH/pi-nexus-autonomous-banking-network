@@ -124,7 +124,6 @@ async function loadDashboardTables() {
             const tr = document.createElement('tr');
             appendCell(tr, account.user_identity);
             appendCell(tr, account.address, 'mono');
-            appendCell(tr, account.wallet_address, 'mono');
             appendCell(tr, `${account.balance} ${account.currency}`);
             accountsBody.appendChild(tr);
         }
@@ -250,7 +249,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     body: JSON.stringify({ user_identity: identity }),
                 });
                 const addr = data.account.address;
-                showMessage('create-account-message', `Created account: ${addr} (Wallet: ${data.walletAddress})`);
+                showMessage('create-account-message', `Created Stellar SCP account: ${addr}`);
                 const balanceAddr = document.getElementById('balance-address');
                 const depositAddr = document.getElementById('deposit-address');
                 const withdrawAddr = document.getElementById('withdraw-address');
@@ -327,7 +326,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
                 setSession(data.access_token, data.user);
                 updateAuthUI();
-                showMessage('register-message', `Registered ${data.user.username}. Pi address: ${data.account.address}`);
+                showMessage('register-message', `Registered ${data.user.username}. Stellar SCP address: ${data.account.address}`);
             } catch (err) {
                 showMessage('register-message', err.message, true);
             }
