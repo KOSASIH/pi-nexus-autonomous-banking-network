@@ -207,9 +207,27 @@ function seedInitialData() {
   });
   nodes.set('node-2', {
     id: 'node-2',
-    name: 'QuantumNexus SCP Relay Node',
+    name: 'QuantumNexus SCP Relay',
     url: 'https://node-2.pinexus.local',
     region: 'eu-central-1',
+    consensus: 'SCP',
+    status: 'active',
+    registered_at: new Date().toISOString(),
+  });
+  nodes.set('node-3', {
+    id: 'node-3',
+    name: 'Helios Meridian Validator',
+    url: 'https://node-3.pinexus.local',
+    region: 'ap-northeast-1',
+    consensus: 'SCP',
+    status: 'active',
+    registered_at: new Date().toISOString(),
+  });
+  nodes.set('node-4', {
+    id: 'node-4',
+    name: 'Lyra Quorum Archive Node',
+    url: 'https://node-4.pinexus.local',
+    region: 'us-east-1',
     consensus: 'SCP',
     status: 'active',
     registered_at: new Date().toISOString(),
@@ -247,6 +265,7 @@ function seedInitialData() {
   accountsByAddress.set(demoAddress, demoAccount);
   accountsById.set(demoAccount.id, demoAccount);
 
+  const seedTxTime = new Date().toISOString();
   const seedTx = {
     id: nextTxId++,
     sender_id: treasury.id,
@@ -256,11 +275,47 @@ function seedInitialData() {
     amount: 1250.5,
     currency_id: 1,
     currency: 'PI',
+    memo: 'Alokasi awal observatorium',
     status: 'confirmed',
-    timestamp: new Date().toISOString(),
+    timestamp: seedTxTime,
+    tx_hash: sha256(`seed:${treasury.address}:${demoAccount.address}:1250.5:${seedTxTime}`),
   };
   transactions.push(seedTx);
   createBlock([seedTx]);
+
+  const meridianAddress = generateStellarAddress('meridian-desk-ed25519-v1');
+  const meridianAccount = {
+    id: nextAccountId++,
+    user_id: null,
+    user_identity: 'meridian-desk',
+    username: 'meridian_desk',
+    address: meridianAddress,
+    wallet_address: meridianAddress,
+    address_format: 'stellar-scp-ed25519',
+    balance: 4820.25,
+    currency_id: 1,
+    created_at: new Date().toISOString(),
+  };
+  accountsByAddress.set(meridianAddress, meridianAccount);
+  accountsById.set(meridianAccount.id, meridianAccount);
+
+  const tx2Time = new Date().toISOString();
+  const tx2 = {
+    id: nextTxId++,
+    sender_id: treasury.id,
+    sender_address: treasury.address,
+    receiver_id: meridianAccount.id,
+    receiver_address: meridianAccount.address,
+    amount: 4820.25,
+    currency_id: 1,
+    currency: 'PI',
+    memo: 'Cadangan likuiditas lintas-orbit',
+    status: 'confirmed',
+    timestamp: tx2Time,
+    tx_hash: sha256(`seed2:${treasury.address}:${meridianAccount.address}:4820.25:${tx2Time}`),
+  };
+  transactions.push(tx2);
+  createBlock([tx2]);
 }
 
 seedInitialData();
@@ -802,6 +857,171 @@ app.get('/api/dapps', (_req, res) => {
 });
 
 // ---------------------------------------------------------------------------
+// Advanced Transfer, Cryptography Lab & Export Endpoints
+// ---------------------------------------------------------------------------
+app.post('/api/transfer', (req, res) => {
+  const fromAddress = String(req.body?.from_address || '').trim();
+  const toAddress = String(req.body?.to_address || '').trim();
+  const amount = Number(req.body?.amount);
+  const memo = String(req.body?.memo || '').trim().slice(0, 64);
+
+  if (!isValidStellarAddress(fromAddress) || !isValidStellarAddress(toAddress)) {
+    return res.status(400).json({ error: 'Alamat pengirim dan penerima harus berformat Stellar SCP (G..., 56 karakter).' });
+  }
+  if (fromAddress === toAddress) {
+    return res.status(400).json({ error: 'Alamat pengirim dan penerima tidak boleh sama.' });
+  }
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return res.status(400).json({ error: 'Nominal transfer harus lebih dari 0.' });
+  }
+
+  const sender = accountsByAddress.get(fromAddress);
+  const receiver = accountsByAddress.get(toAddress);
+  if (!sender || !receiver) {
+    return res.status(404).json({ error: 'Akun pengirim atau penerima tidak ditemukan.' });
+  }
+  if (sender.balance < amount) {
+    return res.status(400).json({ error: 'Saldo pengirim tidak mencukupi.' });
+  }
+
+  sender.balance -= amount;
+  receiver.balance += amount;
+  const timestamp = new Date().toISOString();
+  const tx = {
+    id: nextTxId++,
+    sender_id: sender.id,
+    sender_address: sender.address,
+    receiver_id: receiver.id,
+    receiver_address: receiver.address,
+    amount,
+    currency_id: 1,
+    currency: 'PI',
+    memo: memo || undefined,
+    status: 'pending',
+    timestamp,
+    tx_hash: sha256(`${nextTxId}:${sender.address}:${receiver.address}:${amount}:${memo}:${timestamp}`),
+  };
+  transactions.push(tx);
+
+  return res.status(201).json({
+    message: 'Transfer berhasil dikirim ke antrean konsensus.',
+    transaction: tx,
+    sender_balance: Number(sender.balance.toFixed(4)),
+    receiver_balance: Number(receiver.balance.toFixed(4)),
+  });
+});
+
+app.get('/api/crypto/inspect-address', (req, res) => {
+  const address = String(req.query?.address || '').trim();
+  const result = {
+    address,
+    length: address.length,
+    format: 'stellar-scp-ed25519',
+    valid: false,
+    version_byte_hex: null,
+    public_key_hex: null,
+    actual_crc16_hex: null,
+    expected_crc16_hex: null,
+    reason: '',
+  };
+
+  if (address.length !== 56) {
+    result.reason = `Panjang harus 56 karakter (saat ini ${address.length}).`;
+    return res.json(result);
+  }
+  if (!address.startsWith('G')) {
+    result.reason = 'Alamat publik Stellar harus diawali huruf G.';
+    return res.json(result);
+  }
+  const decoded = base32Decode(address);
+  if (!decoded || decoded.length !== 35) {
+    result.reason = 'Karakter bukan Base32 RFC 4648 yang valid.';
+    return res.json(result);
+  }
+  const versionByte = decoded[0];
+  const payload = decoded.subarray(0, 33);
+  const pubKey = decoded.subarray(1, 33);
+  const actualCrc = decoded.readUInt16LE(33);
+  const expectedCrc = crc16Xmodem(payload);
+
+  result.version_byte_hex = '0x' + versionByte.toString(16).padStart(2, '0').toUpperCase();
+  result.public_key_hex = pubKey.toString('hex').toUpperCase();
+  result.actual_crc16_hex = '0x' + actualCrc.toString(16).padStart(4, '0').toUpperCase();
+  result.expected_crc16_hex = '0x' + expectedCrc.toString(16).padStart(4, '0').toUpperCase();
+
+  if (versionByte !== STELLAR_ACCOUNT_VERSION) {
+    result.reason = `Version byte harus 0x30 (ditemukan ${result.version_byte_hex}).`;
+    return res.json(result);
+  }
+  if (actualCrc !== expectedCrc) {
+    result.reason = 'Checksum CRC16-XModem tidak cocok. Alamat kemungkinan terubah.';
+    return res.json(result);
+  }
+  result.valid = true;
+  result.reason = 'StrKey Ed25519 dan checksum CRC16-XModem terverifikasi.';
+  return res.json(result);
+});
+
+app.post('/api/crypto/sign-demo', (req, res) => {
+  const message = String(req.body?.message || '');
+  if (!message) {
+    return res.status(400).json({ error: 'Pesan wajib diisi untuk penandatanganan Ed25519.' });
+  }
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const spkiDer = publicKey.export({ type: 'spki', format: 'der' });
+  const rawKey = spkiDer.subarray(spkiDer.length - 32);
+  const stellarAddress = encodeStellarPublicKey(rawKey);
+  const signature = crypto.sign(null, Buffer.from(message, 'utf8'), privateKey);
+
+  return res.json({
+    algorithm: 'Ed25519',
+    stellar_address: stellarAddress,
+    public_key_spki_pem: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+    message,
+    signature_hex: signature.toString('hex'),
+  });
+});
+
+app.post('/api/crypto/verify-signature', (req, res) => {
+  const publicKeyPem = String(req.body?.public_key_spki_pem || '');
+  const message = String(req.body?.message || '');
+  const signatureHex = String(req.body?.signature_hex || '').trim();
+
+  if (!publicKeyPem || !message || !/^[0-9a-fA-F]+$/.test(signatureHex)) {
+    return res.status(400).json({ valid: false, error: 'Public key PEM, pesan, dan signature hex diperlukan.' });
+  }
+
+  try {
+    const publicKey = crypto.createPublicKey(publicKeyPem);
+    const valid = crypto.verify(
+      null,
+      Buffer.from(message, 'utf8'),
+      publicKey,
+      Buffer.from(signatureHex, 'hex')
+    );
+    return res.json({ valid, algorithm: 'Ed25519' });
+  } catch {
+    return res.status(400).json({ valid: false, error: 'Public key atau format tanda tangan tidak valid.' });
+  }
+});
+
+app.get('/api/export/transactions.csv', (_req, res) => {
+  const header = ['id', 'sender_address', 'receiver_address', 'amount', 'currency', 'status', 'timestamp', 'memo', 'tx_hash'];
+  const escapeCsv = (val) => {
+    const s = String(val ?? '');
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const rows = transactions.map((t) =>
+    [t.id, t.sender_address, t.receiver_address, t.amount, t.currency, t.status, t.timestamp, t.memo || '', t.tx_hash || '']
+      .map(escapeCsv)
+      .join(',')
+  );
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="pinexus-ledger.csv"');
+  return res.send([header.join(','), ...rows].join('\n'));
+});
+
+// ---------------------------------------------------------------------------
 // Secondary routes from imported repo stubbed per migration policy
 // ---------------------------------------------------------------------------
 const notMigrated = (_req, res) => res.status(501).json({ error: 'Not yet migrated' });
@@ -819,13 +1039,17 @@ app.post('/cache-data', notMigrated);
 app.post('/invalidate-cache', notMigrated);
 
 // ---------------------------------------------------------------------------
-// Static frontend (migrated from /QuantumNexusProtocol/src/frontend)
+// Static frontend (Galaxy Observatory SPA)
 // ---------------------------------------------------------------------------
 app.use(express.static(path.join(__dirname, 'public')));
 
-app.get('/setting.html', (_req, res) => {
-  res.redirect('/settings.html');
-});
+app.get('/setting.html', (_req, res) => res.redirect('/#wallet'));
+app.get('/settings.html', (_req, res) => res.redirect('/#wallet'));
+app.get('/dashboard.html', (_req, res) => res.redirect('/#konsensus'));
+app.get('/wallet.html', (_req, res) => res.redirect('/#dompet'));
+app.get('/transaction_history.html', (_req, res) => res.redirect('/#buku-besar'));
+app.get('/decentralized_applications.html', (_req, res) => res.redirect('/#kriptografi'));
+app.get('/gaming_interface.html', (_req, res) => res.redirect('/#observatorium'));
 
 app.get('/', (_req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
