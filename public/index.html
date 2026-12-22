@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=9">
-  <script src="app.js?v=9" defer></script>
+  <link rel="stylesheet" href="styles.css?v=10">
+  <script src="app.js?v=10" defer></script>
 </head>
 <body>
   <canvas id="galaxy-canvas" aria-hidden="true"></canvas>
@@ -122,6 +122,14 @@
           <button type="button" class="sidebar-item" data-nav="vesting" title="Vesting Token & Time-Lock">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
             <span class="sidebar-label">Vesting &amp; Kunci</span>
+          </button>
+          <button type="button" class="sidebar-item" data-nav="batch" title="Batch Payout Atomik Pi Mainnet">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+            <span class="sidebar-label">Batch Payout</span>
+          </button>
+          <button type="button" class="sidebar-item" data-nav="tagihan" title="Tagihan & Permintaan Pembayaran Pi">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/></svg>
+            <span class="sidebar-label">Tagihan Pi</span>
           </button>
         </div>
 
@@ -2469,15 +2477,15 @@
         </section>
 
         <!-- ================================================================
-             VIEW: FOUNDER VAULT & GENESIS AUTHORITY (KOSASIH)
+             VIEW: FOUNDER VAULT & GENESIS AUTHORITY (KOSASIH — 100% PI MAINNET)
         ================================================================ -->
         <section class="view" id="view-founder" data-view="founder">
           <div class="section-header">
             <div>
-              <p class="section-kicker">Genesis Authority &amp; Verified StrKey Registry</p>
+              <p class="section-kicker">Pi Mainnet Genesis Authority · Verified StrKey Registry</p>
               <h1 class="section-title">Founder Vault — KOSASIH</h1>
               <p class="section-desc">
-                Dompet resmi pendiri jaringan Pi Nexus pada protokol Stellar Consensus (SCP) dengan identitas terverifikasi DID, alokasi Genesis, bagi hasil royalti, dan arsip dekrit protokol.
+                Dompet resmi pendiri jaringan Pi Nexus dengan alokasi <strong>100% Pi Mainnet</strong>, format Stellar Consensus (SCP) Ed25519 StrKey, transfer &amp; setoran langsung, rekening koran CSV/JSON, dan dekrit bersegel SHA-256.
               </p>
             </div>
             <div class="toolbar-group">
@@ -2486,26 +2494,86 @@
             </div>
           </div>
 
-          <div class="kpi-strip" style="margin-top:0; margin-bottom:24px;">
+          <div class="kpi-strip" style="margin-top:0; margin-bottom:20px;">
             <div class="kpi-cell">
-              <div class="kpi-label">Saldo Genesis Founder (PI)</div>
+              <div class="kpi-label">Saldo Pi Mainnet Founder</div>
               <div class="kpi-value"><span id="founder-bal-pi">-</span><span class="kpi-unit">PI</span></div>
               <div class="kpi-note" id="founder-strkey-status">Memeriksa StrKey Ed25519...</div>
             </div>
             <div class="kpi-cell">
-              <div class="kpi-label">Aset Multi-Mata Uang</div>
-              <div class="kpi-value"><span id="founder-bal-usd">-</span><span class="kpi-unit">USD</span></div>
-              <div class="kpi-note"><span id="founder-bal-eth">-</span> ETH tersedia</div>
+              <div class="kpi-label">Komposisi Portofolio</div>
+              <div class="kpi-value"><span id="founder-pi-share-pct">100</span><span class="kpi-unit">% PI</span></div>
+              <div class="kpi-note" id="founder-mainnet-mode">Mode: Pi Mainnet</div>
             </div>
             <div class="kpi-cell">
-              <div class="kpi-label">Kontrak Royalti &amp; Vesting</div>
+              <div class="kpi-label">Royalti, Vesting &amp; Tagihan</div>
               <div class="kpi-value"><span id="founder-royalty-count">0</span><span class="kpi-unit">kontrak</span></div>
-              <div class="kpi-note"><span id="founder-vesting-count">0</span> jadwal vesting terkait</div>
+              <div class="kpi-note"><span id="founder-vesting-count">0</span> vesting · <span id="founder-open-inv-count">0</span> tagihan terbuka</div>
             </div>
             <div class="kpi-cell">
-              <div class="kpi-label">Dekrit Genesis</div>
+              <div class="kpi-label">Dekrit &amp; Aktivitas</div>
               <div class="kpi-value"><span id="founder-decree-count">0</span><span class="kpi-unit">dok</span></div>
               <div class="kpi-note"><span id="founder-tx-count">0</span> transaksi ledger</div>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-bottom:20px;">
+            <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:8px;">
+              <div class="kpi-label" style="margin:0;">Alokasi Aset Dompet Founder · Jaringan Pi Mainnet</div>
+              <div class="mono" style="font-size:0.78rem; color:#34D399;" id="founder-pi-share-label">100% PI Mainnet (0 USD · 0 ETH)</div>
+            </div>
+            <div style="height:8px; background:rgba(255,255,255,0.08); border-radius:4px; overflow:hidden;">
+              <div id="founder-pi-share-bar" style="height:100%; width:100%; background:linear-gradient(90deg,#f59e0b,#22d3ee);"></div>
+            </div>
+            <div class="text-dim" style="font-size:0.78rem; margin-top:8px;" id="founder-mainnet-note">
+              Memuat status jaringan Pi Mainnet...
+            </div>
+          </div>
+
+          <div class="dual-split" style="margin-bottom:20px;">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem; margin-bottom:12px;">Kirim PI Mainnet dari Dompet Founder</h2>
+              <form id="founder-transfer-form" class="form-grid">
+                <div class="field">
+                  <label for="ftx-to">Alamat Tujuan SCP (G...)</label>
+                  <input type="text" id="ftx-to" class="mono" placeholder="G..." required>
+                </div>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="ftx-amount">Nominal (PI)</label>
+                    <input type="number" id="ftx-amount" step="0.0001" min="0.0001" value="10" required>
+                  </div>
+                  <div class="field">
+                    <label for="ftx-memo">Catatan / Memo</label>
+                    <input type="text" id="ftx-memo" placeholder="Transfer Pi Mainnet">
+                  </div>
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">Kirim PI Mainnet Sekarang</button>
+              </form>
+              <div id="ftx-msg" class="inline-msg" hidden></div>
+            </div>
+
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem; margin-bottom:12px;">Setor / Tambah Saldo PI Mainnet &amp; Rekening Koran</h2>
+              <form id="founder-deposit-form" class="form-grid">
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="fdep-amount">Nominal Setor (PI)</label>
+                    <input type="number" id="fdep-amount" step="0.0001" min="0.0001" value="100" required>
+                  </div>
+                  <div class="field">
+                    <label for="fdep-memo">Keterangan</label>
+                    <input type="text" id="fdep-memo" placeholder="Likuiditas Pi Mainnet">
+                  </div>
+                </div>
+                <div class="toolbar-group">
+                  <button type="submit" class="btn btn-primary btn-sm">Terima / Setor PI</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="founder-export-csv-btn">Unduh CSV</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="founder-export-json-btn">Unduh JSON</button>
+                </div>
+              </form>
+              <div id="fdep-msg" class="inline-msg" hidden></div>
+              <div class="mono text-dim" style="font-size:0.74rem; margin-top:12px; word-break:break-all;" id="founder-payment-uri">pi://pay?to=...</div>
             </div>
           </div>
 
@@ -2522,8 +2590,8 @@
                   <div class="mono" style="font-size:0.9rem; color:#22D3EE;" id="founder-email">kosasihg88@gmail.com</div>
                 </div>
                 <div>
-                  <div class="kpi-label">Peran Jaringan</div>
-                  <div style="font-size:0.9rem; color:#E2E8F0;" id="founder-role">Founder &amp; Lead Architect</div>
+                  <div class="kpi-label">Peran &amp; Jaringan</div>
+                  <div style="font-size:0.9rem; color:#E2E8F0;" id="founder-role">Founder &amp; Lead Architect · Pi Mainnet</div>
                 </div>
                 <div>
                   <div class="kpi-label">Alamat Dompet SCP (Ed25519 StrKey)</div>
@@ -2655,6 +2723,126 @@
             <div class="panel">
               <h2 class="section-title" style="font-size:1.15rem; margin-bottom:10px;">Daftar Vault Vesting &amp; Pencairan</h2>
               <div id="vesting-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW: ATOMIC BATCH PAYOUT & AIRDROP ENGINE
+        ================================================================ -->
+        <section class="view" id="view-batch" data-view="batch">
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">Pi Mainnet Bundled Atomic Settlement</p>
+              <h1 class="section-title">Batch Payout &amp; Distribusi Massal</h1>
+              <p class="section-desc">
+                Kirim PI Mainnet ke banyak dompet SCP sekaligus dalam satu blok atomik. Masukkan satu penerima per baris dengan format <span class="mono">ALAMAT_SCP,NOMINAL,MEMO</span>.
+              </p>
+            </div>
+            <button type="button" class="btn btn-secondary" id="batch-fill-sample-btn">Muat Contoh Penerima</button>
+          </div>
+
+          <div class="dual-split">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem; margin-bottom:12px;">Eksekusi Batch Baru</h2>
+              <form id="batch-form" class="form-grid">
+                <div class="field">
+                  <label for="batch-title">Judul Batch</label>
+                  <input type="text" id="batch-title" placeholder="contoh: Distribusi Insentif Node Q4" required>
+                </div>
+                <div class="field">
+                  <label for="batch-sender">Dompet Pengirim (SCP G...)</label>
+                  <input type="text" id="batch-sender" class="mono" placeholder="G... (default Dompet Founder)" required>
+                </div>
+                <div class="field">
+                  <label for="batch-lines">Daftar Penerima (maks. 50 baris: ALAMAT,NOMINAL,MEMO)</label>
+                  <textarea id="batch-lines" class="mono" rows="5" placeholder="G...,15,Insentif Node&#10;G...,25,Bonus Validator" required></textarea>
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">Eksekusi Batch Atomik</button>
+              </form>
+              <div id="batch-msg" class="inline-msg" hidden></div>
+            </div>
+
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem; margin-bottom:10px;">Riwayat Penyelesaian Batch</h2>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Batch</th>
+                      <th class="num">Penerima</th>
+                      <th class="num">Total PI</th>
+                      <th>Blok</th>
+                    </tr>
+                  </thead>
+                  <tbody id="batch-history-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW: ON-CHAIN PAYMENT REQUESTS & PI INVOICES
+        ================================================================ -->
+        <section class="view" id="view-tagihan" data-view="tagihan">
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">Pi Mainnet Payment Requests</p>
+              <h1 class="section-title">Tagihan &amp; Permintaan Pembayaran Pi</h1>
+              <p class="section-desc">
+                Terbitkan kode tagihan on-chain dengan URI pembayaran <span class="mono">pi://pay</span> yang mengarah ke Dompet Founder atau rekening SCP mana pun, lalu lunasi secara instan.
+              </p>
+            </div>
+          </div>
+
+          <div class="kpi-strip" style="margin-top:0; margin-bottom:24px;">
+            <div class="kpi-cell">
+              <div class="kpi-label">Tagihan Terbuka</div>
+              <div class="kpi-value"><span id="inv-open-count">0</span><span class="kpi-unit">tagihan</span></div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Total Menunggu Bayar</div>
+              <div class="kpi-value"><span id="inv-open-volume">0</span><span class="kpi-unit">PI</span></div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Tagihan Lunas</div>
+              <div class="kpi-value"><span id="inv-paid-count">0</span><span class="kpi-unit">tagihan</span></div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Total Dokumen</div>
+              <div class="kpi-value"><span id="inv-total-count">0</span><span class="kpi-unit">dok</span></div>
+            </div>
+          </div>
+
+          <div class="dual-split">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem; margin-bottom:12px;">Buat Tagihan PI Mainnet</h2>
+              <form id="invoice-form" class="form-grid">
+                <div class="field">
+                  <label for="inv-recipient">Dompet Penerima (SCP G...)</label>
+                  <input type="text" id="inv-recipient" class="mono" placeholder="G... (default Dompet Founder)" required>
+                </div>
+                <div class="field">
+                  <label for="inv-amount">Nominal Tagihan (PI)</label>
+                  <input type="number" id="inv-amount" step="0.0001" min="0.0001" value="15" required>
+                </div>
+                <div class="field">
+                  <label for="inv-memo">Keterangan</label>
+                  <input type="text" id="inv-memo" placeholder="contoh: Langganan Node Kuorum Bulanan" required>
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">Terbitkan Tagihan Pi</button>
+              </form>
+              <div id="inv-msg" class="inline-msg" hidden></div>
+            </div>
+
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem; margin-bottom:10px;">Daftar Tagihan On-Chain</h2>
+              <div class="field" style="margin-bottom:12px;">
+                <label for="inv-payer">Dompet Pembayar Saat Melunasi (SCP G...)</label>
+                <input type="text" id="inv-payer" class="mono" placeholder="G...">
+              </div>
+              <div id="invoices-list"></div>
             </div>
           </div>
         </section>

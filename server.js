@@ -1843,14 +1843,18 @@ let nextEventId = 1;
 let nextWebhookId = 1;
 let nextDecreeId = 1;
 let nextVestingId = 1;
+let nextBatchId = 1;
+let nextInvoiceId = 1;
 
 const FOUNDER_NAME = 'KOSASIH';
 const FOUNDER_EMAIL = 'kosasihg88@gmail.com';
+const FOUNDER_NETWORK = 'Pi Mainnet';
 const FOUNDER_SEED_LABEL = 'pinexus-founder-kosasih-kosasihg88@gmail.com-ed25519-v1';
 const founderProfile = {
   name: FOUNDER_NAME,
   email: FOUNDER_EMAIL,
   role: 'Founder & Lead Architect',
+  network: FOUNDER_NETWORK,
   wallet_address: generateStellarAddress(FOUNDER_SEED_LABEL),
   account_id: null,
   did_id: null,
@@ -1876,6 +1880,8 @@ const webhookSubscriptions = [];
 const webhookDeliveries = [];
 const founderDecrees = [];
 const vestingSchedules = [];
+const batchPayouts = [];
+const invoices = [];
 const impactPools = [
   {
     id: 'pool-green-node',
@@ -1983,8 +1989,9 @@ function ensureFounderWalletSeeded() {
       address: founderAddr,
       wallet_address: founderAddr,
       address_format: 'stellar-scp-ed25519',
+      network: FOUNDER_NETWORK,
       balance: founderProfile.genesis_allocation_pi,
-      balances: { PI: founderProfile.genesis_allocation_pi, USD: 15000, ETH: 25 },
+      balances: { PI: founderProfile.genesis_allocation_pi, USD: 0, ETH: 0 },
       currency_id: 1,
       created_at: ts,
     };
@@ -2003,7 +2010,7 @@ function ensureFounderWalletSeeded() {
         amount: founderProfile.genesis_allocation_pi,
         currency_id: 1,
         currency: 'PI',
-        memo: `Alokasi Genesis Founder — ${FOUNDER_NAME} (${FOUNDER_EMAIL})`,
+        memo: `Alokasi Genesis 100% Pi Mainnet — ${FOUNDER_NAME} (${FOUNDER_EMAIL})`,
         status: 'confirmed',
         timestamp: ts,
         tx_hash: sha256(`founder-genesis:${founderAddr}:${FOUNDER_EMAIL}:${ts}`),
@@ -2017,6 +2024,13 @@ function ensureFounderWalletSeeded() {
     founderAcc.owner_email = FOUNDER_EMAIL;
     founderAcc.account_type = 'founder';
     founderAcc.is_founder = true;
+    founderAcc.network = FOUNDER_NETWORK;
+    ensureAssetBalances(founderAcc);
+    if (founderAcc.balances.USD === 15000 && founderAcc.balances.ETH === 25) {
+      founderAcc.balances.USD = 0;
+      founderAcc.balances.ETH = 0;
+    }
+    founderProfile.network = FOUNDER_NETWORK;
     founderProfile.account_id = founderAcc.id;
     if (!founderProfile.established_at) founderProfile.established_at = founderAcc.created_at;
   }
@@ -2361,6 +2375,44 @@ function seedUpgradeData() {
       }
     );
   }
+
+  if (invoices.length === 0 && founderAcc && member) {
+    const now = new Date().toISOString();
+    invoices.push(
+      {
+        id: nextInvoiceId++,
+        code: 'INV-001',
+        recipient_name: `${FOUNDER_NAME} (Founder)`,
+        recipient_address: founderAcc.address,
+        payer_address: member.address,
+        amount: 25,
+        asset: 'PI',
+        network: FOUNDER_NETWORK,
+        memo: 'Lisensi Validator Regional Pi Mainnet',
+        payment_uri: `pi://pay?to=${founderAcc.address}&amount=25&memo=INV-001`,
+        status: 'open',
+        tx_hash: null,
+        paid_at: null,
+        created_at: now,
+      },
+      {
+        id: nextInvoiceId++,
+        code: 'INV-002',
+        recipient_name: `${FOUNDER_NAME} (Founder)`,
+        recipient_address: founderAcc.address,
+        payer_address: meridian ? meridian.address : member.address,
+        amount: 120,
+        asset: 'PI',
+        network: FOUNDER_NETWORK,
+        memo: 'Audit Infrastruktur Kuorum SCP',
+        payment_uri: `pi://pay?to=${founderAcc.address}&amount=120&memo=INV-002`,
+        status: 'paid',
+        tx_hash: sha256(`inv-seed:${founderAcc.address}:120:${now}`),
+        paid_at: now,
+        created_at: now,
+      }
+    );
+  }
 }
 
 // Atomic JSON Snapshot Persistence
@@ -2403,6 +2455,8 @@ function serializeState() {
       nextWebhookId,
       nextDecreeId,
       nextVestingId,
+      nextBatchId,
+      nextInvoiceId,
     },
     founderProfile,
     users: Array.from(users.entries()),
@@ -2441,6 +2495,8 @@ function serializeState() {
     webhookDeliveries,
     founderDecrees,
     vestingSchedules,
+    batchPayouts,
+    invoices,
   };
 }
 
@@ -2499,10 +2555,13 @@ function loadSnapshotIfExists() {
     if (c.nextWebhookId) nextWebhookId = c.nextWebhookId;
     if (c.nextDecreeId) nextDecreeId = c.nextDecreeId;
     if (c.nextVestingId) nextVestingId = c.nextVestingId;
+    if (c.nextBatchId) nextBatchId = c.nextBatchId;
+    if (c.nextInvoiceId) nextInvoiceId = c.nextInvoiceId;
     if (data.founderProfile && typeof data.founderProfile === 'object') {
       Object.assign(founderProfile, data.founderProfile, {
         name: FOUNDER_NAME,
         email: FOUNDER_EMAIL,
+        network: FOUNDER_NETWORK,
       });
     }
 
@@ -2572,6 +2631,8 @@ function loadSnapshotIfExists() {
     replaceArr(webhookDeliveries, data.webhookDeliveries);
     replaceArr(founderDecrees, data.founderDecrees);
     replaceArr(vestingSchedules, data.vestingSchedules);
+    replaceArr(batchPayouts, data.batchPayouts);
+    replaceArr(invoices, data.invoices);
 
     persistenceMeta.restored_from_disk = true;
     persistenceMeta.last_saved_at = data.saved_at || new Date().toISOString();
@@ -2598,7 +2659,8 @@ if (!didRestore) {
   networkEvents.length === 0 ||
   !accountsByAddress.has(founderProfile.wallet_address) ||
   founderDecrees.length === 0 ||
-  vestingSchedules.length === 0
+  vestingSchedules.length === 0 ||
+  invoices.length === 0
 ) {
   seedUpgradeData();
   saveSnapshotNow();
@@ -4547,24 +4609,90 @@ app.get('/api/system/export-backup', (_req, res) => {
 // ---------------------------------------------------------------------------
 // 23. Founder Wallet & Genesis Authority Registry (KOSASIH)
 // ---------------------------------------------------------------------------
+function getPiMainnetStatus() {
+  const apiKeySet = Boolean(String(process.env.PI_NETWORK_API_KEY || '').trim());
+  const horizonUrl = String(process.env.PI_HORIZON_URL || '').trim();
+  return {
+    network: FOUNDER_NETWORK,
+    asset: 'PI',
+    composition: '100% PI Mainnet',
+    connection_mode: apiKeySet ? 'configured' : 'local_ledger',
+    api_key_configured: apiKeySet,
+    horizon_configured: Boolean(horizonUrl),
+    strkey_spec: 'SEP-23 Ed25519 (G..., 56 karakter, CRC16-XModem)',
+    note: apiKeySet
+      ? 'Konfigurasi PI_NETWORK_API_KEY terdeteksi di server.'
+      : 'Berjalan pada mode buku besar Pi Mainnet lokal penuh; tambahkan PI_NETWORK_API_KEY & PI_HORIZON_URL untuk koneksi jaringan eksternal.',
+  };
+}
+
+function checkFounderClaimGuard(req, res) {
+  if (!founderProfile.linked_user_id) return true;
+  const authHeader = req.headers.authorization || '';
+  const parts = authHeader.split(' ');
+  if (parts.length !== 2 || parts[0] !== 'Bearer') {
+    res.status(401).json({ error: 'Dompet Founder sudah ditautkan. Masuk dengan akun Founder untuk bertransaksi.' });
+    return false;
+  }
+  try {
+    const payload = jwt.verify(parts[1], JWT_SECRET);
+    const user = users.get(payload.sub);
+    if (!user || (payload.tv || 0) !== (user.token_version || 0)) {
+      res.status(401).json({ error: 'Sesi Founder tidak valid atau telah kedaluwarsa.' });
+      return false;
+    }
+    if (user.id !== founderProfile.linked_user_id) {
+      res.status(403).json({ error: 'Hanya pemilik akun Founder yang tertaut yang dapat menggerakkan dana ini.' });
+      return false;
+    }
+    req.user = user;
+    return true;
+  } catch {
+    res.status(401).json({ error: 'Token otorisasi tidak valid.' });
+    return false;
+  }
+}
+
+function csvSafeCell(value) {
+  const s = String(value ?? '');
+  const trimmed = s.length > 0 && /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  return `"${trimmed.replaceAll('"', '""')}"`;
+}
+
+app.get('/api/pi-mainnet/status', (_req, res) => {
+  return res.json({
+    ...getPiMainnetStatus(),
+    founder_wallet: founderProfile.wallet_address,
+    payment_uri: `pi://pay?to=${founderProfile.wallet_address}`,
+  });
+});
+
 app.get('/api/founder', (_req, res) => {
   const acc = accountsByAddress.get(founderProfile.wallet_address);
   const balances = acc ? ensureAssetBalances(acc) : { PI: 0, USD: 0, ETH: 0 };
+  const piValueUsd = Number((balances.PI * 31.41).toFixed(2));
+  const otherValueUsd = Number((balances.USD + balances.ETH * 3141.5).toFixed(2));
+  const totalValueUsd = piValueUsd + otherValueUsd;
+  const piSharePct = totalValueUsd > 0 ? Number(((piValueUsd / totalValueUsd) * 100).toFixed(2)) : 100;
+
   const recentTx = transactions
     .filter(
       (t) =>
         t.sender_address === founderProfile.wallet_address ||
         t.receiver_address === founderProfile.wallet_address
     )
-    .slice(-8)
+    .slice(-12)
     .reverse();
 
   return res.json({
+    mainnet: getPiMainnetStatus(),
     founder: {
       name: founderProfile.name,
       email: founderProfile.email,
       role: founderProfile.role,
+      network: FOUNDER_NETWORK,
       wallet_address: founderProfile.wallet_address,
+      payment_uri: `pi://pay?to=${founderProfile.wallet_address}`,
       strkey_valid: isValidStellarAddress(founderProfile.wallet_address),
       address_format: 'Stellar Consensus Protocol (SCP) StrKey Ed25519',
       account_id: founderProfile.account_id,
@@ -4575,6 +4703,8 @@ app.get('/api/founder', (_req, res) => {
       linked_user_id: founderProfile.linked_user_id,
       established_at: founderProfile.established_at,
       balances,
+      pi_share_pct: piSharePct,
+      is_pure_pi_mainnet: balances.USD === 0 && balances.ETH === 0 && balances.PI >= 0,
     },
     stats: {
       royalty_contracts: royaltyContracts.filter((c) =>
@@ -4584,6 +4714,9 @@ app.get('/api/founder', (_req, res) => {
         (v) => v.beneficiary_address === founderProfile.wallet_address
       ).length,
       decrees_count: founderDecrees.length,
+      open_invoices: invoices.filter(
+        (i) => i.recipient_address === founderProfile.wallet_address && i.status === 'open'
+      ).length,
       total_tx_count: transactions.filter(
         (t) =>
           t.sender_address === founderProfile.wallet_address ||
@@ -4593,6 +4726,178 @@ app.get('/api/founder', (_req, res) => {
     recent_transactions: recentTx,
     decrees: [...founderDecrees].reverse(),
   });
+});
+
+app.post('/api/founder/transfer', (req, res) => {
+  if (!checkFounderClaimGuard(req, res)) return;
+  const founderAcc = accountsByAddress.get(founderProfile.wallet_address);
+  if (!founderAcc) return res.status(404).json({ error: 'Dompet Founder belum diinisialisasi.' });
+
+  const toAddress = String(req.body?.to_address || '').trim();
+  const amount = Number(req.body?.amount);
+  const memo = String(req.body?.memo || '').trim().slice(0, 80);
+
+  if (!isValidStellarAddress(toAddress)) {
+    return res.status(400).json({ error: 'Alamat tujuan harus berformat Stellar SCP StrKey (G..., 56 karakter valid).' });
+  }
+  if (toAddress === founderAcc.address) {
+    return res.status(400).json({ error: 'Alamat tujuan tidak boleh sama dengan Dompet Founder.' });
+  }
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return res.status(400).json({ error: 'Nominal transfer PI Mainnet harus lebih dari 0.' });
+  }
+
+  const receiver = accountsByAddress.get(toAddress);
+  if (!receiver) {
+    return res.status(404).json({ error: 'Akun penerima tidak ditemukan di buku besar jaringan.' });
+  }
+
+  ensureAssetBalances(founderAcc);
+  ensureAssetBalances(receiver);
+  if (founderAcc.balances.PI < amount) {
+    return res.status(400).json({ error: 'Saldo PI Mainnet pada Dompet Founder tidak mencukupi.' });
+  }
+
+  founderAcc.balances.PI = Number((founderAcc.balances.PI - amount).toFixed(4));
+  founderAcc.balance = founderAcc.balances.PI;
+  receiver.balances.PI = Number((receiver.balances.PI + amount).toFixed(4));
+  receiver.balance = receiver.balances.PI;
+
+  const ts = new Date().toISOString();
+  const tx = {
+    id: nextTxId++,
+    sender_id: founderAcc.id,
+    sender_address: founderAcc.address,
+    receiver_id: receiver.id,
+    receiver_address: receiver.address,
+    amount: Number(amount.toFixed(4)),
+    currency_id: 1,
+    currency: 'PI',
+    network: FOUNDER_NETWORK,
+    memo: memo || `Transfer Pi Mainnet dari ${FOUNDER_NAME}`,
+    status: 'confirmed',
+    timestamp: ts,
+    tx_hash: sha256(`founder-tx:${founderAcc.address}:${receiver.address}:${amount}:${ts}`),
+  };
+  transactions.push(tx);
+  createBlock([tx]);
+
+  pushNetworkEvent(
+    'info',
+    'Pi Mainnet',
+    `Transfer Founder ${tx.amount} PI`,
+    `${FOUNDER_NAME} → ${receiver.owner_name || receiver.username} (${tx.memo}).`
+  );
+
+  return res.status(201).json({
+    message: `Transfer ${tx.amount} PI Mainnet dari Dompet Founder berhasil difinalisasi.`,
+    transaction: tx,
+    founder_balance_pi: founderAcc.balances.PI,
+    receiver_balance_pi: receiver.balances.PI,
+  });
+});
+
+app.post('/api/founder/deposit', (req, res) => {
+  if (!checkFounderClaimGuard(req, res)) return;
+  const founderAcc = accountsByAddress.get(founderProfile.wallet_address);
+  if (!founderAcc) return res.status(404).json({ error: 'Dompet Founder belum diinisialisasi.' });
+
+  const amount = Number(req.body?.amount);
+  const memo = String(req.body?.memo || '').trim().slice(0, 80);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return res.status(400).json({ error: 'Nominal setor PI Mainnet harus lebih dari 0.' });
+  }
+
+  ensureAssetBalances(founderAcc);
+  founderAcc.balances.PI = Number((founderAcc.balances.PI + amount).toFixed(4));
+  founderAcc.balance = founderAcc.balances.PI;
+
+  const ts = new Date().toISOString();
+  const tx = {
+    id: nextTxId++,
+    sender_id: null,
+    sender_address: 'PI_MAINNET_INFLOW',
+    receiver_id: founderAcc.id,
+    receiver_address: founderAcc.address,
+    amount: Number(amount.toFixed(4)),
+    currency_id: 1,
+    currency: 'PI',
+    network: FOUNDER_NETWORK,
+    memo: memo || 'Setoran Likuiditas Pi Mainnet Founder',
+    status: 'confirmed',
+    timestamp: ts,
+    tx_hash: sha256(`founder-deposit:${founderAcc.address}:${amount}:${ts}`),
+  };
+  transactions.push(tx);
+  createBlock([tx]);
+
+  pushNetworkEvent(
+    'info',
+    'Pi Mainnet',
+    `Setoran Founder +${tx.amount} PI`,
+    `Saldo aktif Dompet Founder kini ${founderAcc.balances.PI} PI.`
+  );
+
+  return res.status(201).json({
+    message: `Setoran ${tx.amount} PI Mainnet berhasil ditambahkan ke Dompet Founder.`,
+    transaction: tx,
+    founder_balance_pi: founderAcc.balances.PI,
+  });
+});
+
+app.get('/api/founder/statement', (req, res) => {
+  const format = String(req.query?.format || 'csv').toLowerCase();
+  const rows = transactions
+    .filter(
+      (t) =>
+        t.sender_address === founderProfile.wallet_address ||
+        t.receiver_address === founderProfile.wallet_address
+    )
+    .slice()
+    .reverse();
+
+  if (format === 'json') {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="kosasih-founder-pi-mainnet-statement.json"');
+    return res.send(
+      JSON.stringify(
+        {
+          founder: FOUNDER_NAME,
+          email: FOUNDER_EMAIL,
+          network: FOUNDER_NETWORK,
+          wallet_address: founderProfile.wallet_address,
+          exported_at: new Date().toISOString(),
+          transactions: rows,
+        },
+        null,
+        2
+      )
+    );
+  }
+
+  const header = ['ID', 'Timestamp', 'Direction', 'Counterparty', 'Amount', 'Asset', 'Status', 'Memo', 'TxHash'];
+  const csvLines = [header.map(csvSafeCell).join(',')];
+  for (const t of rows) {
+    const isOut = t.sender_address === founderProfile.wallet_address;
+    csvLines.push(
+      [
+        t.id,
+        t.timestamp,
+        isOut ? 'OUT' : 'IN',
+        isOut ? t.receiver_address : t.sender_address,
+        t.amount,
+        t.currency || 'PI',
+        t.status || 'confirmed',
+        t.memo || '',
+        t.tx_hash || '',
+      ]
+        .map(csvSafeCell)
+        .join(',')
+    );
+  }
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="kosasih-founder-pi-mainnet-statement.csv"');
+  return res.send(csvLines.join('\n'));
 });
 
 app.post('/api/founder/claim', requireAuth, (req, res) => {
@@ -4829,6 +5134,246 @@ app.post('/api/vesting/:id/claim', (req, res) => {
     schedule: enrichVestingSchedule(v),
     tx_hash: tx.tx_hash,
   });
+});
+
+// ---------------------------------------------------------------------------
+// 25. Atomic Batch Payout & Airdrop Engine (Pi Mainnet Bundled Settlement)
+// ---------------------------------------------------------------------------
+app.get('/api/batch', (_req, res) => {
+  return res.json([...batchPayouts].reverse());
+});
+
+app.post('/api/batch/execute', (req, res) => {
+  const senderAddress = String(req.body?.sender_address || founderProfile.wallet_address).trim();
+  const title = String(req.body?.title || 'Batch Payout Pi Mainnet').trim().slice(0, 100);
+  const rawItems = Array.isArray(req.body?.recipients) ? req.body.recipients : [];
+
+  if (senderAddress === founderProfile.wallet_address && !checkFounderClaimGuard(req, res)) {
+    return;
+  }
+
+  const sender = accountsByAddress.get(senderAddress);
+  if (!sender) return res.status(404).json({ error: 'Dompet pengirim tidak ditemukan.' });
+  if (rawItems.length === 0) return res.status(400).json({ error: 'Daftar penerima batch tidak boleh kosong.' });
+  if (rawItems.length > 50) return res.status(400).json({ error: 'Maksimal 50 penerima per batch atomik.' });
+
+  const validated = [];
+  let totalAmount = 0;
+  for (let i = 0; i < rawItems.length; i++) {
+    const item = rawItems[i] || {};
+    const addr = String(item.address || '').trim();
+    const amt = Number(item.amount);
+    const memo = String(item.memo || title).trim().slice(0, 64);
+
+    if (!isValidStellarAddress(addr) || !accountsByAddress.has(addr)) {
+      return res.status(400).json({ error: `Baris ${i + 1}: alamat SCP tidak valid atau belum terdaftar (${addr}).` });
+    }
+    if (addr === sender.address) {
+      return res.status(400).json({ error: `Baris ${i + 1}: penerima tidak boleh sama dengan pengirim.` });
+    }
+    if (!Number.isFinite(amt) || amt <= 0) {
+      return res.status(400).json({ error: `Baris ${i + 1}: nominal harus lebih dari 0.` });
+    }
+    totalAmount += amt;
+    validated.push({ address: addr, amount: Number(amt.toFixed(4)), memo });
+  }
+
+  totalAmount = Number(totalAmount.toFixed(4));
+  ensureAssetBalances(sender);
+  if (sender.balances.PI < totalAmount) {
+    return res.status(400).json({
+      error: `Saldo PI tidak mencukupi untuk batch atomik (dibutuhkan ${totalAmount} PI, tersedia ${sender.balances.PI} PI).`,
+    });
+  }
+
+  const ts = new Date().toISOString();
+  const txList = [];
+  sender.balances.PI = Number((sender.balances.PI - totalAmount).toFixed(4));
+  sender.balance = sender.balances.PI;
+
+  for (const r of validated) {
+    const dst = accountsByAddress.get(r.address);
+    ensureAssetBalances(dst);
+    dst.balances.PI = Number((dst.balances.PI + r.amount).toFixed(4));
+    dst.balance = dst.balances.PI;
+    const tx = {
+      id: nextTxId++,
+      sender_id: sender.id,
+      sender_address: sender.address,
+      receiver_id: dst.id,
+      receiver_address: dst.address,
+      amount: r.amount,
+      currency_id: 1,
+      currency: 'PI',
+      network: FOUNDER_NETWORK,
+      memo: r.memo,
+      status: 'confirmed',
+      timestamp: ts,
+      tx_hash: sha256(`batch:${nextBatchId}:${sender.address}:${dst.address}:${r.amount}:${ts}`),
+    };
+    transactions.push(tx);
+    txList.push(tx);
+  }
+
+  const block = createBlock(txList);
+  const receipt = {
+    id: nextBatchId++,
+    title,
+    sender_address: sender.address,
+    sender_name: sender.owner_name || sender.username || sender.user_identity,
+    recipients_count: validated.length,
+    total_amount: totalAmount,
+    asset: 'PI',
+    block_index: block.index,
+    bundle_hash: sha256(`batch-bundle:${block.hash}:${totalAmount}:${validated.length}`),
+    created_at: ts,
+  };
+  batchPayouts.push(receipt);
+
+  pushNetworkEvent(
+    'info',
+    'Batch Payout',
+    `${title} (${validated.length} penerima)`,
+    `Total ${totalAmount} PI diselesaikan atomik dalam blok #${block.index}.`
+  );
+
+  return res.status(201).json({
+    message: `Batch atomik ${validated.length} penerima (${totalAmount} PI) berhasil diselesaikan dalam blok #${block.index}.`,
+    receipt,
+    sender_balance_pi: sender.balances.PI,
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 26. On-Chain Payment Requests & Pi Mainnet Invoices
+// ---------------------------------------------------------------------------
+app.get('/api/invoices', (_req, res) => {
+  const list = [...invoices].reverse();
+  const openItems = list.filter((i) => i.status === 'open');
+  return res.json({
+    summary: {
+      total_count: list.length,
+      open_count: openItems.length,
+      paid_count: list.filter((i) => i.status === 'paid').length,
+      open_volume_pi: Number(openItems.reduce((s, x) => s + Number(x.amount || 0), 0).toFixed(4)),
+    },
+    invoices: list,
+  });
+});
+
+app.post('/api/invoices', (req, res) => {
+  const recipientAddress = String(req.body?.recipient_address || founderProfile.wallet_address).trim();
+  const amount = Number(req.body?.amount);
+  const memo = String(req.body?.memo || '').trim().slice(0, 120);
+
+  if (!isValidStellarAddress(recipientAddress) || !accountsByAddress.has(recipientAddress)) {
+    return res.status(400).json({ error: 'Alamat penerima tagihan SCP tidak valid atau belum terdaftar.' });
+  }
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return res.status(400).json({ error: 'Nominal tagihan PI harus lebih dari 0.' });
+  }
+  if (!memo) {
+    return res.status(400).json({ error: 'Keterangan tagihan wajib diisi.' });
+  }
+
+  const recipient = accountsByAddress.get(recipientAddress);
+  const code = `INV-${String(nextInvoiceId).padStart(3, '0')}`;
+  const inv = {
+    id: nextInvoiceId++,
+    code,
+    recipient_name: recipient.is_founder ? `${FOUNDER_NAME} (Founder)` : recipient.owner_name || recipient.username,
+    recipient_address: recipient.address,
+    payer_address: null,
+    amount: Number(amount.toFixed(4)),
+    asset: 'PI',
+    network: FOUNDER_NETWORK,
+    memo,
+    payment_uri: `pi://pay?to=${recipient.address}&amount=${Number(amount.toFixed(4))}&memo=${encodeURIComponent(code)}`,
+    status: 'open',
+    tx_hash: null,
+    paid_at: null,
+    created_at: new Date().toISOString(),
+  };
+  invoices.push(inv);
+
+  pushNetworkEvent('info', 'Tagihan Pi', `Tagihan Baru ${code} (${inv.amount} PI)`, `${inv.memo} → ${inv.recipient_name}.`);
+  return res.status(201).json({
+    message: `Tagihan ${code} sebesar ${inv.amount} PI berhasil diterbitkan.`,
+    invoice: inv,
+  });
+});
+
+app.post('/api/invoices/:id/pay', (req, res) => {
+  const id = Number(req.params.id);
+  const inv = invoices.find((x) => x.id === id);
+  if (!inv) return res.status(404).json({ error: 'Tagihan tidak ditemukan.' });
+  if (inv.status !== 'open') return res.status(400).json({ error: `Tagihan sudah berstatus ${inv.status}.` });
+
+  const payerAddress = String(req.body?.payer_address || '').trim();
+  if (!isValidStellarAddress(payerAddress) || !accountsByAddress.has(payerAddress)) {
+    return res.status(400).json({ error: 'Alamat pembayar SCP tidak valid atau belum terdaftar.' });
+  }
+  if (payerAddress === inv.recipient_address) {
+    return res.status(400).json({ error: 'Dompet pembayar tidak boleh sama dengan penerima tagihan.' });
+  }
+  if (payerAddress === founderProfile.wallet_address && !checkFounderClaimGuard(req, res)) {
+    return;
+  }
+
+  const payer = accountsByAddress.get(payerAddress);
+  const recipient = accountsByAddress.get(inv.recipient_address);
+  if (!recipient) return res.status(404).json({ error: 'Dompet penerima tagihan tidak ditemukan.' });
+
+  ensureAssetBalances(payer);
+  ensureAssetBalances(recipient);
+  if (payer.balances.PI < inv.amount) {
+    return res.status(400).json({ error: 'Saldo PI dompet pembayar tidak mencukupi.' });
+  }
+
+  payer.balances.PI = Number((payer.balances.PI - inv.amount).toFixed(4));
+  payer.balance = payer.balances.PI;
+  recipient.balances.PI = Number((recipient.balances.PI + inv.amount).toFixed(4));
+  recipient.balance = recipient.balances.PI;
+
+  const ts = new Date().toISOString();
+  const tx = {
+    id: nextTxId++,
+    sender_id: payer.id,
+    sender_address: payer.address,
+    receiver_id: recipient.id,
+    receiver_address: recipient.address,
+    amount: inv.amount,
+    currency_id: 1,
+    currency: 'PI',
+    network: FOUNDER_NETWORK,
+    memo: `Pembayaran ${inv.code}: ${inv.memo}`.slice(0, 80),
+    status: 'confirmed',
+    timestamp: ts,
+    tx_hash: sha256(`invoice-pay:${inv.code}:${payer.address}:${recipient.address}:${inv.amount}:${ts}`),
+  };
+  transactions.push(tx);
+  createBlock([tx]);
+
+  inv.status = 'paid';
+  inv.payer_address = payer.address;
+  inv.tx_hash = tx.tx_hash;
+  inv.paid_at = ts;
+
+  pushNetworkEvent('info', 'Tagihan Pi', `Tagihan ${inv.code} Lunas`, `${inv.amount} PI dibayar ke ${inv.recipient_name}.`);
+  return res.json({
+    message: `Tagihan ${inv.code} sebesar ${inv.amount} PI berhasil dilunasi.`,
+    invoice: inv,
+    tx_hash: tx.tx_hash,
+  });
+});
+
+app.post('/api/invoices/:id/cancel', (req, res) => {
+  const id = Number(req.params.id);
+  const inv = invoices.find((x) => x.id === id);
+  if (!inv) return res.status(404).json({ error: 'Tagihan tidak ditemukan.' });
+  if (inv.status !== 'open') return res.status(400).json({ error: 'Hanya tagihan terbuka yang dapat dibatalkan.' });
+  inv.status = 'cancelled';
+  return res.json({ message: `Tagihan ${inv.code} dibatalkan.`, invoice: inv });
 });
 
 // ---------------------------------------------------------------------------

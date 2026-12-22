@@ -59,6 +59,8 @@ const state = {
   webhookDeliveries: [],
   founderData: null,
   vestingData: { summary: null, schedules: [] },
+  batchHistory: [],
+  invoicesData: { summary: null, invoices: [] },
 };
 
 // ---------------------------------------------------------------------------
@@ -263,6 +265,8 @@ const VIEW_TITLES = {
   royalti: 'Royalti & Split',
   likuiditas: 'Likuiditas AMM',
   vesting: 'Vesting & Kunci',
+  batch: 'Batch Payout',
+  tagihan: 'Tagihan Pi',
   kuantum: 'Lab Kuantum & ZKP',
   audit: 'Audit Keamanan',
   beban: 'Uji Beban & Kinerja',
@@ -583,6 +587,24 @@ async function refreshVesting() {
   }
 }
 
+async function refreshBatch() {
+  try {
+    state.batchHistory = await apiFetch('/api/batch');
+    renderBatchView();
+  } catch (err) {
+    toast(err.message || 'Gagal memuat riwayat batch.', 'err');
+  }
+}
+
+async function refreshInvoices() {
+  try {
+    state.invoicesData = await apiFetch('/api/invoices');
+    renderInvoicesView();
+  } catch (err) {
+    toast(err.message || 'Gagal memuat tagihan Pi.', 'err');
+  }
+}
+
 async function refreshAllData() {
   try {
     const [analytics, accounts, transactions, blocks, nodes, currencies] = await Promise.all([
@@ -626,6 +648,8 @@ async function refreshAllData() {
     await Promise.all([
       refreshFounder(),
       refreshVesting(),
+      refreshBatch(),
+      refreshInvoices(),
       refreshLoansAndEscrows(),
       refreshRisk(),
       refreshGoals(),
@@ -3033,17 +3057,45 @@ function renderFounderView() {
 
   setText('founder-name', f.name);
   setText('founder-email', f.email);
-  setText('founder-role', f.role);
+  setText('founder-role', `${f.role} · ${f.network || 'Pi Mainnet'}`);
   setText('founder-wallet-addr', f.wallet_address);
+  setText('founder-payment-uri', f.payment_uri || `pi://pay?to=${f.wallet_address}`);
   setText('founder-did-id', f.did_id || '-');
   setText('founder-bal-pi', formatNum(f.balances?.PI || 0, 2));
-  setText('founder-bal-usd', formatNum(f.balances?.USD || 0, 2));
-  setText('founder-bal-eth', formatNum(f.balances?.ETH || 0, 4));
   setText('founder-strkey-status', f.strkey_valid ? 'StrKey Ed25519 · CRC16-XModem Valid' : 'Format tidak valid');
   setText('founder-royalty-count', st.royalty_contracts || 0);
   setText('founder-vesting-count', st.vesting_schedules || 0);
+  setText('founder-open-inv-count', st.open_invoices || 0);
   setText('founder-decree-count', st.decrees_count || 0);
   setText('founder-tx-count', st.total_tx_count || 0);
+
+  const sharePct = Number.isFinite(Number(f.pi_share_pct)) ? Number(f.pi_share_pct) : 100;
+  setText('founder-pi-share-pct', sharePct);
+  setText(
+    'founder-pi-share-label',
+    `${sharePct}% PI Mainnet (${formatNum(f.balances?.USD || 0, 2)} USD · ${formatNum(f.balances?.ETH || 0, 4)} ETH)`
+  );
+  const bar = document.getElementById('founder-pi-share-bar');
+  if (bar) bar.style.width = `${Math.min(100, Math.max(0, sharePct))}%`;
+
+  const m = data.mainnet || {};
+  setText('founder-mainnet-mode', m.connection_mode === 'configured' ? 'API Mainnet Terkonfigurasi' : 'Mode: Buku Besar Pi Mainnet');
+  setText('founder-mainnet-note', m.note || '');
+
+  const ftxTo = document.getElementById('ftx-to');
+  if (ftxTo && !ftxTo.value) {
+    const alt = state.accounts.find((a) => a.address !== f.wallet_address);
+    if (alt) ftxTo.value = alt.address;
+  }
+  const batchSender = document.getElementById('batch-sender');
+  if (batchSender && !batchSender.value) batchSender.value = f.wallet_address;
+  const invRec = document.getElementById('inv-recipient');
+  if (invRec && !invRec.value) invRec.value = f.wallet_address;
+  const invPayer = document.getElementById('inv-payer');
+  if (invPayer && !invPayer.value) {
+    const alt = state.accounts.find((a) => a.address !== f.wallet_address);
+    if (alt) invPayer.value = alt.address;
+  }
 
   const claimStatus = document.getElementById('founder-claim-status');
   if (claimStatus) {
@@ -3051,7 +3103,7 @@ function renderFounderView() {
       claimStatus.textContent = `Terverifikasi & ditautkan ke ID pengguna #${f.linked_user_id}.`;
       claimStatus.style.color = '#34D399';
     } else {
-      claimStatus.textContent = `Belum ditautkan ke sesi login. Masuk menggunakan ${f.email} untuk menautkan akun.`;
+      claimStatus.textContent = `Belum ditautkan ke sesi login. Masuk menggunakan ${f.email} untuk mengunci otorisasi Founder.`;
       claimStatus.style.color = '#94A3B8';
     }
   }
@@ -3241,6 +3293,150 @@ function renderVestingView() {
   }
 }
 
+function renderBatchView() {
+  const body = document.getElementById('batch-history-body');
+  if (!body) return;
+  body.replaceChildren();
+  const list = state.batchHistory || [];
+  if (list.length === 0) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 4;
+    td.className = 'empty-state';
+    td.textContent = 'Belum ada riwayat batch payout.';
+    tr.appendChild(td);
+    body.appendChild(tr);
+    return;
+  }
+  for (const b of list) {
+    const tr = document.createElement('tr');
+    appendCell(tr, b.title);
+    appendCell(tr, String(b.recipients_count), 'num');
+    appendCell(tr, `${formatNum(b.total_amount, 2)} PI`, 'num');
+    appendCell(tr, `#${b.block_index}`, 'mono');
+    body.appendChild(tr);
+  }
+}
+
+function renderInvoicesView() {
+  const data = state.invoicesData || { summary: null, invoices: [] };
+  const s = data.summary || { open_count: 0, open_volume_pi: 0, paid_count: 0, total_count: 0 };
+  const setText = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(val);
+  };
+  setText('inv-open-count', s.open_count);
+  setText('inv-open-volume', formatNum(s.open_volume_pi, 2));
+  setText('inv-paid-count', s.paid_count);
+  setText('inv-total-count', s.total_count);
+
+  const listEl = document.getElementById('invoices-list');
+  if (!listEl) return;
+  listEl.replaceChildren();
+  const list = data.invoices || [];
+  if (list.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-state';
+    empty.textContent = 'Belum ada tagihan on-chain.';
+    listEl.appendChild(empty);
+    return;
+  }
+
+  for (const inv of list) {
+    const card = document.createElement('div');
+    card.className = 'oracle-card';
+    card.style.marginBottom = '12px';
+
+    const top = document.createElement('div');
+    top.style.display = 'flex';
+    top.style.justifyContent = 'space-between';
+    top.style.gap = '10px';
+
+    const titleWrap = document.createElement('div');
+    const title = document.createElement('div');
+    title.style.fontWeight = '700';
+    title.style.color = '#FFFFFF';
+    title.textContent = `${inv.code} · ${formatNum(inv.amount, 2)} PI`;
+    const memo = document.createElement('div');
+    memo.className = 'text-muted';
+    memo.style.fontSize = '0.84rem';
+    memo.textContent = `${inv.memo} → ${inv.recipient_name}`;
+    titleWrap.appendChild(title);
+    titleWrap.appendChild(memo);
+
+    const status = document.createElement('span');
+    status.className = `mono ${inv.status === 'paid' ? 'state-text-ok' : inv.status === 'cancelled' ? 'status-err' : 'status-pending'}`;
+    status.style.fontSize = '0.72rem';
+    status.style.textTransform = 'uppercase';
+    status.textContent = inv.status === 'paid' ? 'Lunas' : inv.status === 'cancelled' ? 'Batal' : 'Terbuka';
+
+    top.appendChild(titleWrap);
+    top.appendChild(status);
+
+    const uri = document.createElement('div');
+    uri.className = 'mono text-dim';
+    uri.style.fontSize = '0.72rem';
+    uri.style.marginTop = '6px';
+    uri.style.wordBreak = 'break-all';
+    uri.textContent = inv.payment_uri;
+
+    const actions = document.createElement('div');
+    actions.className = 'toolbar-group';
+    actions.style.marginTop = '10px';
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'btn btn-ghost btn-sm';
+    copyBtn.textContent = 'Salin URI';
+    copyBtn.addEventListener('click', () => copyText(inv.payment_uri, `URI ${inv.code}`));
+    actions.appendChild(copyBtn);
+
+    if (inv.status === 'open') {
+      const payBtn = document.createElement('button');
+      payBtn.type = 'button';
+      payBtn.className = 'btn btn-primary btn-sm';
+      payBtn.textContent = 'Bayar Sekarang';
+      payBtn.addEventListener('click', async () => {
+        const payerAddr =
+          document.getElementById('inv-payer')?.value.trim() ||
+          state.activeWalletAddress ||
+          '';
+        try {
+          const res = await apiFetch(`/api/invoices/${inv.id}/pay`, {
+            method: 'POST',
+            body: JSON.stringify({ payer_address: payerAddr }),
+          });
+          toast(res.message);
+          await refreshAllData();
+        } catch (err) {
+          toast(err.message, 'err');
+        }
+      });
+      actions.appendChild(payBtn);
+
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'btn btn-secondary btn-sm';
+      cancelBtn.textContent = 'Batalkan';
+      cancelBtn.addEventListener('click', async () => {
+        try {
+          const res = await apiFetch(`/api/invoices/${inv.id}/cancel`, { method: 'POST' });
+          toast(res.message);
+          await refreshInvoices();
+        } catch (err) {
+          toast(err.message, 'err');
+        }
+      });
+      actions.appendChild(cancelBtn);
+    }
+
+    card.appendChild(top);
+    card.appendChild(uri);
+    card.appendChild(actions);
+    listEl.appendChild(card);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Command Palette (Ctrl/Cmd + K)
 // ---------------------------------------------------------------------------
@@ -3265,6 +3461,8 @@ const COMMANDS = [
   { label: 'Buka Royalti & Bagi Hasil Otomatis', hint: 'Navigasi', run: () => switchView('royalti') },
   { label: 'Buka Pool Likuiditas AMM (x·y=k)', hint: 'Navigasi', run: () => switchView('likuiditas') },
   { label: 'Buka Vesting & Kunci Waktu Token', hint: 'Navigasi', run: () => switchView('vesting') },
+  { label: 'Buka Batch Payout Atomik', hint: 'Navigasi', run: () => switchView('batch') },
+  { label: 'Buka Tagihan & Permintaan Pembayaran Pi', hint: 'Navigasi', run: () => switchView('tagihan') },
   { label: 'Buka Laboratorium Kuantum & ZKP', hint: 'Navigasi', run: () => switchView('kuantum') },
   { label: 'Buka Audit Keamanan Rantai', hint: 'Navigasi', run: () => switchView('audit') },
   { label: 'Buka Uji Beban & Kinerja', hint: 'Navigasi', run: () => switchView('beban') },
@@ -5383,6 +5581,127 @@ document.addEventListener('DOMContentLoaded', () => {
       await refreshAllData();
     } catch (err) {
       showInline('vest-msg', err.message, true);
+    }
+  });
+
+  // Founder 100% Pi Mainnet direct operations
+  document.getElementById('founder-transfer-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch('/api/founder/transfer', {
+        method: 'POST',
+        body: JSON.stringify({
+          to_address: document.getElementById('ftx-to').value.trim(),
+          amount: Number(document.getElementById('ftx-amount').value),
+          memo: document.getElementById('ftx-memo').value.trim(),
+        }),
+      });
+      showInline('ftx-msg', res.message);
+      toast(res.message);
+      await refreshAllData();
+    } catch (err) {
+      showInline('ftx-msg', err.message, true);
+    }
+  });
+
+  document.getElementById('founder-deposit-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch('/api/founder/deposit', {
+        method: 'POST',
+        body: JSON.stringify({
+          amount: Number(document.getElementById('fdep-amount').value),
+          memo: document.getElementById('fdep-memo').value.trim(),
+        }),
+      });
+      showInline('fdep-msg', res.message);
+      toast(res.message);
+      await refreshAllData();
+    } catch (err) {
+      showInline('fdep-msg', err.message, true);
+    }
+  });
+
+  const downloadFounderStatement = async (format) => {
+    try {
+      const response = await fetch(`/api/founder/statement?format=${encodeURIComponent(format)}`);
+      if (!response.ok) throw new Error('Gagal mengunduh rekening koran Founder.');
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `kosasih-founder-pi-mainnet-statement.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast(`Rekening koran Founder (${format.toUpperCase()}) berhasil diunduh.`);
+    } catch (err) {
+      toast(err.message, 'err');
+    }
+  };
+  document.getElementById('founder-export-csv-btn')?.addEventListener('click', () => downloadFounderStatement('csv'));
+  document.getElementById('founder-export-json-btn')?.addEventListener('click', () => downloadFounderStatement('json'));
+
+  // Atomic Batch Payout & Airdrop Engine
+  document.getElementById('batch-fill-sample-btn')?.addEventListener('click', () => {
+    const fAddr = state.founderData?.founder?.wallet_address;
+    const targets = state.accounts.filter((a) => a.address !== fAddr).slice(0, 2);
+    if (targets.length === 0) return;
+    const lines = targets.map((a, idx) => `${a.address},${idx === 0 ? 15 : 25},Insentif Node ${idx + 1}`);
+    const el = document.getElementById('batch-lines');
+    if (el) el.value = lines.join('\n');
+    const sender = document.getElementById('batch-sender');
+    if (sender && fAddr) sender.value = fAddr;
+    toast('Contoh daftar penerima batch dimuat.');
+  });
+
+  document.getElementById('batch-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const raw = document.getElementById('batch-lines').value || '';
+    const recipients = raw
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const [address, amount, ...memoParts] = line.split(',').map((x) => x.trim());
+        return { address, amount: Number(amount), memo: memoParts.join(', ') };
+      });
+    try {
+      const res = await apiFetch('/api/batch/execute', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: document.getElementById('batch-title').value.trim(),
+          sender_address: document.getElementById('batch-sender').value.trim(),
+          recipients,
+        }),
+      });
+      showInline('batch-msg', res.message);
+      toast(res.message);
+      await refreshAllData();
+    } catch (err) {
+      showInline('batch-msg', err.message, true);
+    }
+  });
+
+  // On-Chain Pi Invoices
+  document.getElementById('invoice-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch('/api/invoices', {
+        method: 'POST',
+        body: JSON.stringify({
+          recipient_address: document.getElementById('inv-recipient').value.trim(),
+          amount: Number(document.getElementById('inv-amount').value),
+          memo: document.getElementById('inv-memo').value.trim(),
+        }),
+      });
+      showInline('inv-msg', res.message);
+      toast(res.message);
+      document.getElementById('inv-memo').value = '';
+      await refreshAllData();
+    } catch (err) {
+      showInline('inv-msg', err.message, true);
     }
   });
 
