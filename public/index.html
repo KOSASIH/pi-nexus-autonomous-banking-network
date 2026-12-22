@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=10">
-  <script src="app.js?v=10" defer></script>
+  <link rel="stylesheet" href="styles.css?v=11">
+  <script src="app.js?v=11" defer></script>
 </head>
 <body>
   <canvas id="galaxy-canvas" aria-hidden="true"></canvas>
@@ -58,6 +58,10 @@
           <button type="button" class="sidebar-item" data-nav="founder" title="Dompet Founder · KOSASIH">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.9 6.26L22 9.27l-5 4.87L18.18 22 12 18.27 5.82 22 7 14.14l-5-4.87 7.1-1.01L12 2z"/></svg>
             <span class="sidebar-label">Founder Vault</span>
+          </button>
+          <button type="button" class="sidebar-item" data-nav="kontak" title="Buku Alamat SCP Terverifikasi">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span class="sidebar-label">Buku Alamat</span>
           </button>
           <button type="button" class="sidebar-item" data-nav="konsensus" title="Konsensus">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M10.5 7.2 6.5 15.8M13.5 7.2l4 8.6M7.5 18h9"/></svg>
@@ -150,6 +154,10 @@
           <button type="button" class="sidebar-item" data-nav="audit" title="Audit Keamanan Rantai">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg>
             <span class="sidebar-label">Audit Keamanan</span>
+          </button>
+          <button type="button" class="sidebar-item" data-nav="merkle" title="Bukti Merkle & Verifikasi Blok">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M11 7.3L7 15.7M13 7.3l4 8.4"/></svg>
+            <span class="sidebar-label">Bukti Merkle</span>
           </button>
           <button type="button" class="sidebar-item" data-nav="beban" title="Simulator Beban & Kinerja">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
@@ -2843,6 +2851,95 @@
                 <input type="text" id="inv-payer" class="mono" placeholder="G...">
               </div>
               <div id="invoices-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW: VERIFIED SCP ADDRESS BOOK (CONTACTS)
+        ================================================================ -->
+        <section class="view" id="view-kontak" data-view="kontak">
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">Verified StrKey Directory</p>
+              <h1 class="section-title">Buku Alamat SCP</h1>
+              <p class="section-desc">
+                Simpan dan verifikasi alamat penerima Pi Mainnet / Stellar SCP (<span class="mono">G...</span>, CRC16-XModem) untuk pengiriman cepat dari Dompet Founder, Transfer, atau Tagihan.
+              </p>
+            </div>
+          </div>
+
+          <div class="dual-split">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem; margin-bottom:12px;">Tambah Kontak Baru</h2>
+              <form id="contact-form" class="form-grid">
+                <div class="field">
+                  <label for="ct-label">Nama / Label</label>
+                  <input type="text" id="ct-label" placeholder="contoh: Bendahara Node Asia" required>
+                </div>
+                <div class="field">
+                  <label for="ct-address">Alamat SCP StrKey (G...)</label>
+                  <input type="text" id="ct-address" class="mono" placeholder="G... (56 karakter)" required>
+                </div>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="ct-category">Kategori</label>
+                    <select id="ct-category">
+                      <option value="Mitra">Mitra</option>
+                      <option value="Validator">Validator</option>
+                      <option value="Founder">Founder</option>
+                      <option value="Pribadi">Pribadi</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="ct-note">Catatan</label>
+                    <input type="text" id="ct-note" placeholder="Keterangan singkat">
+                  </div>
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">Simpan &amp; Verifikasi Alamat</button>
+              </form>
+              <div id="ct-msg" class="inline-msg" hidden></div>
+            </div>
+
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem; margin-bottom:10px;">Daftar Alamat Terverifikasi</h2>
+              <div id="contacts-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             VIEW: CRYPTOGRAPHIC SHA-256 MERKLE TREE & PROOF VERIFIER
+        ================================================================ -->
+        <section class="view" id="view-merkle" data-view="merkle">
+          <div class="section-header">
+            <div>
+              <p class="section-kicker">SHA-256 Binary Merkle Inclusion Proof</p>
+              <h1 class="section-title">Bukti Merkle &amp; Verifikasi Blok</h1>
+              <p class="section-desc">
+                Pilih blok dari rantai Pi Nexus untuk membangun pohon Merkle SHA-256 nyata, memeriksa akar Merkle, dan memverifikasi inklusi transaksi secara kriptografis.
+              </p>
+            </div>
+            <div class="toolbar-group">
+              <select id="merkle-block-select" style="width:auto;"></select>
+              <button type="button" class="btn btn-primary btn-sm" id="merkle-verify-btn">Verifikasi Inklusi</button>
+            </div>
+          </div>
+
+          <div class="dual-split">
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem; margin-bottom:10px;">Akar Merkle &amp; Transaksi Blok</h2>
+              <div class="kpi-label">Merkle Root (SHA-256)</div>
+              <div class="mono" style="font-size:0.78rem; color:#22D3EE; word-break:break-all; padding:10px; border:1px solid rgba(34,211,238,0.22); border-radius:6px; background:rgba(7,11,20,0.65); margin-bottom:14px;" id="merkle-root-display">-</div>
+              <div class="kpi-label">Daun Transaksi (Leaves)</div>
+              <div id="merkle-leaves-list" style="margin-top:8px;"></div>
+            </div>
+
+            <div class="panel">
+              <h2 class="section-title" style="font-size:1.15rem; margin-bottom:10px;">Jalur Bukti &amp; Visualisasi Pohon</h2>
+              <div id="merkle-svg-wrap" style="margin-bottom:14px;"></div>
+              <div id="merkle-verify-result" class="inline-msg" hidden></div>
+              <div id="merkle-proof-steps" style="margin-top:10px;"></div>
             </div>
           </div>
         </section>

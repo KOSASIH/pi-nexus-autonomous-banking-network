@@ -61,6 +61,9 @@ const state = {
   vestingData: { summary: null, schedules: [] },
   batchHistory: [],
   invoicesData: { summary: null, invoices: [] },
+  contacts: [],
+  merkleBlocks: [],
+  currentMerkle: null,
 };
 
 // ---------------------------------------------------------------------------
@@ -248,6 +251,7 @@ const VIEW_TITLES = {
   observatorium: 'Observatorium',
   dompet: 'Dompet SCP',
   founder: 'Founder Vault',
+  kontak: 'Buku Alamat SCP',
   konsensus: 'Konsensus',
   'buku-besar': 'Buku Besar',
   pinjaman: 'Pinjaman & Escrow',
@@ -269,6 +273,7 @@ const VIEW_TITLES = {
   tagihan: 'Tagihan Pi',
   kuantum: 'Lab Kuantum & ZKP',
   audit: 'Audit Keamanan',
+  merkle: 'Bukti Merkle',
   beban: 'Uji Beban & Kinerja',
   notifikasi: 'Notifikasi & Webhook',
   aegispi: 'AegisPi',
@@ -605,6 +610,49 @@ async function refreshInvoices() {
   }
 }
 
+async function refreshContacts() {
+  try {
+    state.contacts = await apiFetch('/api/contacts');
+    renderContactsView();
+  } catch (err) {
+    toast(err.message || 'Gagal memuat Buku Alamat.', 'err');
+  }
+}
+
+async function loadMerkleBlock(blockIndex, leafIndex = 0) {
+  try {
+    state.currentMerkle = await apiFetch(`/api/merkle/blocks/${encodeURIComponent(blockIndex)}?leaf=${encodeURIComponent(leafIndex)}`);
+    renderMerkleDetail();
+  } catch (err) {
+    toast(err.message || 'Gagal memuat pohon Merkle.', 'err');
+  }
+}
+
+async function refreshMerkleBlocks() {
+  try {
+    state.merkleBlocks = await apiFetch('/api/merkle/blocks');
+    const sel = document.getElementById('merkle-block-select');
+    if (sel) {
+      const prev = sel.value;
+      sel.replaceChildren();
+      for (const b of state.merkleBlocks) {
+        const opt = document.createElement('option');
+        opt.value = String(b.index);
+        opt.textContent = `Blok #${b.index} (${b.transaction_count} tx)`;
+        sel.appendChild(opt);
+      }
+      if (prev && state.merkleBlocks.some((b) => String(b.index) === prev)) {
+        sel.value = prev;
+      }
+      if (state.merkleBlocks.length > 0) {
+        await loadMerkleBlock(sel.value || state.merkleBlocks[0].index, 0);
+      }
+    }
+  } catch (err) {
+    toast(err.message || 'Gagal memuat daftar blok Merkle.', 'err');
+  }
+}
+
 async function refreshAllData() {
   try {
     const [analytics, accounts, transactions, blocks, nodes, currencies] = await Promise.all([
@@ -650,6 +698,8 @@ async function refreshAllData() {
       refreshVesting(),
       refreshBatch(),
       refreshInvoices(),
+      refreshContacts(),
+      refreshMerkleBlocks(),
       refreshLoansAndEscrows(),
       refreshRisk(),
       refreshGoals(),
@@ -3437,6 +3487,230 @@ function renderInvoicesView() {
   }
 }
 
+function renderContactsView() {
+  const listEl = document.getElementById('contacts-list');
+  if (!listEl) return;
+  listEl.replaceChildren();
+  const list = state.contacts || [];
+  if (list.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-state';
+    empty.textContent = 'Belum ada kontak SCP tersimpan.';
+    listEl.appendChild(empty);
+    return;
+  }
+
+  for (const c of list) {
+    const card = document.createElement('div');
+    card.className = 'oracle-card';
+    card.style.marginBottom = '12px';
+
+    const top = document.createElement('div');
+    top.style.display = 'flex';
+    top.style.justifyContent = 'space-between';
+    top.style.alignItems = 'flex-start';
+    top.style.gap = '10px';
+
+    const info = document.createElement('div');
+    const name = document.createElement('div');
+    name.style.fontWeight = '700';
+    name.style.color = '#FFFFFF';
+    name.textContent = `${c.label} · ${c.category}`;
+    const addr = document.createElement('div');
+    addr.className = 'mono text-dim';
+    addr.style.fontSize = '0.73rem';
+    addr.style.wordBreak = 'break-all';
+    addr.textContent = c.address;
+    info.appendChild(name);
+    info.appendChild(addr);
+    if (c.note) {
+      const note = document.createElement('div');
+      note.className = 'text-muted';
+      note.style.fontSize = '0.8rem';
+      note.style.marginTop = '4px';
+      note.textContent = c.note;
+      info.appendChild(note);
+    }
+
+    const badge = document.createElement('span');
+    badge.className = `mono ${c.strkey_valid ? 'state-text-ok' : 'status-err'}`;
+    badge.style.fontSize = '0.72rem';
+    badge.textContent = c.strkey_valid ? 'VALID' : 'INVALID';
+
+    top.appendChild(info);
+    top.appendChild(badge);
+
+    const actions = document.createElement('div');
+    actions.className = 'toolbar-group';
+    actions.style.marginTop = '10px';
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'btn btn-ghost btn-sm';
+    copyBtn.textContent = 'Salin';
+    copyBtn.addEventListener('click', () => copyText(c.address, `Alamat ${c.label}`));
+
+    const sendFounderBtn = document.createElement('button');
+    sendFounderBtn.type = 'button';
+    sendFounderBtn.className = 'btn btn-secondary btn-sm';
+    sendFounderBtn.textContent = 'Kirim dari Founder';
+    sendFounderBtn.addEventListener('click', () => {
+      switchView('founder');
+      const el = document.getElementById('ftx-to');
+      if (el) el.value = c.address;
+      document.getElementById('ftx-amount')?.focus();
+    });
+
+    const billBtn = document.createElement('button');
+    billBtn.type = 'button';
+    billBtn.className = 'btn btn-secondary btn-sm';
+    billBtn.textContent = 'Tagih';
+    billBtn.addEventListener('click', () => {
+      switchView('tagihan');
+      const el = document.getElementById('inv-recipient');
+      if (el) el.value = c.address;
+      document.getElementById('inv-amount')?.focus();
+    });
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'btn btn-ghost btn-sm';
+    delBtn.textContent = 'Hapus';
+    delBtn.addEventListener('click', async () => {
+      try {
+        const res = await apiFetch(`/api/contacts/${c.id}`, { method: 'DELETE' });
+        toast(res.message);
+        await refreshContacts();
+      } catch (err) {
+        toast(err.message, 'err');
+      }
+    });
+
+    actions.appendChild(copyBtn);
+    actions.appendChild(sendFounderBtn);
+    actions.appendChild(billBtn);
+    actions.appendChild(delBtn);
+
+    card.appendChild(top);
+    card.appendChild(actions);
+    listEl.appendChild(card);
+  }
+}
+
+function renderMerkleDetail() {
+  const m = state.currentMerkle;
+  if (!m) return;
+  const rootEl = document.getElementById('merkle-root-display');
+  if (rootEl) rootEl.textContent = m.merkle_root;
+
+  const leavesEl = document.getElementById('merkle-leaves-list');
+  if (leavesEl) {
+    leavesEl.replaceChildren();
+    m.leaves.forEach((leaf, idx) => {
+      const row = document.createElement('div');
+      row.className = 'audit-check-row';
+      row.style.cursor = 'pointer';
+      row.style.borderColor = idx === m.selected_leaf_index ? 'rgba(34,211,238,0.55)' : '';
+
+      const left = document.createElement('div');
+      const title = document.createElement('div');
+      title.style.fontWeight = '600';
+      title.style.color = idx === m.selected_leaf_index ? '#22D3EE' : '#FFFFFF';
+      title.textContent = leaf.tx_id ? `TX #${leaf.tx_id} · ${formatNum(leaf.amount, 2)} ${leaf.currency}` : leaf.memo;
+      const hash = document.createElement('div');
+      hash.className = 'mono text-dim';
+      hash.style.fontSize = '0.7rem';
+      hash.textContent = `${String(leaf.hash).slice(0, 28)}...`;
+      left.appendChild(title);
+      left.appendChild(hash);
+
+      const tag = document.createElement('span');
+      tag.className = `mono ${idx === m.selected_leaf_index ? 'state-text-ok' : 'text-dim'}`;
+      tag.style.fontSize = '0.72rem';
+      tag.textContent = idx === m.selected_leaf_index ? 'DIPILIH' : 'PILIH';
+
+      row.appendChild(left);
+      row.appendChild(tag);
+      row.addEventListener('click', () => loadMerkleBlock(m.block_index, idx));
+      leavesEl.appendChild(row);
+    });
+  }
+
+  // Render minimal inline SVG Merkle tree diagram
+  const svgWrap = document.getElementById('merkle-svg-wrap');
+  if (svgWrap) {
+    svgWrap.replaceChildren();
+    const ns = 'http://www.w3.org/2000/svg';
+    const levels = m.tree_levels || [];
+    const width = 460;
+    const levelH = 56;
+    const height = Math.max(120, levels.length * levelH + 24);
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    svg.setAttribute('width', '100%');
+    svg.style.background = 'rgba(7,11,20,0.55)';
+    svg.style.border = '1px solid rgba(255,255,255,0.08)';
+    svg.style.borderRadius = '6px';
+
+    const coords = [];
+    for (let l = 0; l < levels.length; l++) {
+      const y = height - 28 - l * levelH;
+      const count = levels[l].length;
+      const row = [];
+      for (let i = 0; i < count; i++) {
+        const x = (width / (count + 1)) * (i + 1);
+        row.push({ x, y, hash: levels[l][i] });
+      }
+      coords.push(row);
+    }
+
+    for (let l = 0; l < coords.length - 1; l++) {
+      const children = coords[l];
+      const parents = coords[l + 1];
+      for (let i = 0; i < children.length; i++) {
+        const parent = parents[Math.floor(i / 2)];
+        const line = document.createElementNS(ns, 'line');
+        line.setAttribute('x1', String(children[i].x));
+        line.setAttribute('y1', String(children[i].y));
+        line.setAttribute('x2', String(parent.x));
+        line.setAttribute('y2', String(parent.y));
+        line.setAttribute('stroke', 'rgba(34,211,238,0.35)');
+        line.setAttribute('stroke-width', '1.5');
+        svg.appendChild(line);
+      }
+    }
+
+    for (let l = 0; l < coords.length; l++) {
+      const isRoot = l === coords.length - 1;
+      for (let i = 0; i < coords[l].length; i++) {
+        const node = coords[l][i];
+        const isSelected = l === 0 && i === m.selected_leaf_index;
+        const rect = document.createElementNS(ns, 'rect');
+        rect.setAttribute('x', String(node.x - 36));
+        rect.setAttribute('y', String(node.y - 12));
+        rect.setAttribute('width', '72');
+        rect.setAttribute('height', '24');
+        rect.setAttribute('rx', '4');
+        rect.setAttribute('fill', isRoot ? '#0e7490' : isSelected ? '#0f766e' : '#0f172a');
+        rect.setAttribute('stroke', isRoot || isSelected ? '#22d3ee' : 'rgba(255,255,255,0.2)');
+        rect.setAttribute('stroke-width', '1.2');
+        svg.appendChild(rect);
+
+        const text = document.createElementNS(ns, 'text');
+        text.setAttribute('x', String(node.x));
+        text.setAttribute('y', String(node.y + 4));
+        text.setAttribute('text-anchor', 'middle');
+        text.setAttribute('fill', '#e2e8f0');
+        text.setAttribute('font-size', '9');
+        text.setAttribute('font-family', 'JetBrains Mono, monospace');
+        text.textContent = isRoot ? `ROOT ${node.hash.slice(0, 4)}` : node.hash.slice(0, 8);
+        svg.appendChild(text);
+      }
+    }
+    svgWrap.appendChild(svg);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Command Palette (Ctrl/Cmd + K)
 // ---------------------------------------------------------------------------
@@ -3444,6 +3718,7 @@ const COMMANDS = [
   { label: 'Buka Observatorium', hint: 'Navigasi', run: () => switchView('observatorium') },
   { label: 'Buka Dompet SCP', hint: 'Navigasi', run: () => switchView('dompet') },
   { label: 'Buka Founder Vault (KOSASIH)', hint: 'Navigasi', run: () => switchView('founder') },
+  { label: 'Buka Buku Alamat SCP', hint: 'Navigasi', run: () => switchView('kontak') },
   { label: 'Buka Konsensus & Penjelajah Blok', hint: 'Navigasi', run: () => switchView('konsensus') },
   { label: 'Buka Buku Besar Transaksi', hint: 'Navigasi', run: () => switchView('buku-besar') },
   { label: 'Buka Pinjaman & Kontrak Escrow', hint: 'Navigasi', run: () => switchView('pinjaman') },
@@ -3465,6 +3740,7 @@ const COMMANDS = [
   { label: 'Buka Tagihan & Permintaan Pembayaran Pi', hint: 'Navigasi', run: () => switchView('tagihan') },
   { label: 'Buka Laboratorium Kuantum & ZKP', hint: 'Navigasi', run: () => switchView('kuantum') },
   { label: 'Buka Audit Keamanan Rantai', hint: 'Navigasi', run: () => switchView('audit') },
+  { label: 'Buka Bukti Merkle & Verifikasi Blok', hint: 'Navigasi', run: () => switchView('merkle') },
   { label: 'Buka Uji Beban & Kinerja', hint: 'Navigasi', run: () => switchView('beban') },
   { label: 'Buka Pusat Notifikasi & Webhook', hint: 'Navigasi', run: () => switchView('notifikasi') },
   {
@@ -5702,6 +5978,77 @@ document.addEventListener('DOMContentLoaded', () => {
       await refreshAllData();
     } catch (err) {
       showInline('inv-msg', err.message, true);
+    }
+  });
+
+  // Verified SCP Address Book
+  document.getElementById('contact-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch('/api/contacts', {
+        method: 'POST',
+        body: JSON.stringify({
+          label: document.getElementById('ct-label').value.trim(),
+          address: document.getElementById('ct-address').value.trim(),
+          category: document.getElementById('ct-category').value,
+          note: document.getElementById('ct-note').value.trim(),
+        }),
+      });
+      showInline('ct-msg', res.message);
+      toast(res.message);
+      document.getElementById('ct-label').value = '';
+      document.getElementById('ct-address').value = '';
+      document.getElementById('ct-note').value = '';
+      await refreshContacts();
+    } catch (err) {
+      showInline('ct-msg', err.message, true);
+    }
+  });
+
+  // Merkle Proof Verifier
+  document.getElementById('merkle-block-select')?.addEventListener('change', (e) => {
+    loadMerkleBlock(e.target.value, 0);
+  });
+
+  document.getElementById('merkle-verify-btn')?.addEventListener('click', async () => {
+    const m = state.currentMerkle;
+    if (!m) return;
+    try {
+      const res = await apiFetch('/api/merkle/verify', {
+        method: 'POST',
+        body: JSON.stringify({
+          block_index: m.block_index,
+          leaf_hash: m.selected_leaf_hash,
+          proof: m.proof,
+          merkle_root: m.merkle_root,
+        }),
+      });
+      showInline(
+        'merkle-verify-result',
+        res.valid
+          ? `VALID — Bukti inklusi cocok dengan Merkle Root blok #${res.block_index}.`
+          : 'TIDAK VALID — Root hasil kalkulasi tidak cocok.',
+        !res.valid
+      );
+      const stepsEl = document.getElementById('merkle-proof-steps');
+      if (stepsEl) {
+        stepsEl.replaceChildren();
+        for (const st of res.steps || []) {
+          const row = document.createElement('div');
+          row.className = 'audit-check-row';
+          const lbl = document.createElement('span');
+          lbl.textContent = st.label;
+          const h = document.createElement('span');
+          h.className = 'mono text-dim';
+          h.style.fontSize = '0.72rem';
+          h.textContent = `${String(st.hash).slice(0, 20)}...`;
+          row.appendChild(lbl);
+          row.appendChild(h);
+          stepsEl.appendChild(row);
+        }
+      }
+    } catch (err) {
+      showInline('merkle-verify-result', err.message, true);
     }
   });
 

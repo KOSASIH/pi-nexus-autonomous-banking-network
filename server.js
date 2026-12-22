@@ -1845,6 +1845,7 @@ let nextDecreeId = 1;
 let nextVestingId = 1;
 let nextBatchId = 1;
 let nextInvoiceId = 1;
+let nextContactId = 1;
 
 const FOUNDER_NAME = 'KOSASIH';
 const FOUNDER_EMAIL = 'kosasihg88@gmail.com';
@@ -1882,6 +1883,7 @@ const founderDecrees = [];
 const vestingSchedules = [];
 const batchPayouts = [];
 const invoices = [];
+const contacts = [];
 const impactPools = [
   {
     id: 'pool-green-node',
@@ -2413,6 +2415,36 @@ function seedUpgradeData() {
       }
     );
   }
+
+  if (contacts.length === 0 && founderAcc && meridian && member) {
+    const now = new Date().toISOString();
+    contacts.push(
+      {
+        id: nextContactId++,
+        label: 'KOSASIH (Founder)',
+        address: founderAcc.address,
+        category: 'Founder',
+        note: 'Dompet resmi 100% Pi Mainnet — kosasihg88@gmail.com',
+        created_at: now,
+      },
+      {
+        id: nextContactId++,
+        label: 'Meridian Desk',
+        address: meridian.address,
+        category: 'Validator',
+        note: 'Node validator & meja likuiditas lintas-orbit',
+        created_at: now,
+      },
+      {
+        id: nextContactId++,
+        label: 'Quantum Member',
+        address: member.address,
+        category: 'Mitra',
+        note: 'Rekening observatorium riset & staking hijau',
+        created_at: now,
+      }
+    );
+  }
 }
 
 // Atomic JSON Snapshot Persistence
@@ -2457,6 +2489,7 @@ function serializeState() {
       nextVestingId,
       nextBatchId,
       nextInvoiceId,
+      nextContactId,
     },
     founderProfile,
     users: Array.from(users.entries()),
@@ -2497,6 +2530,7 @@ function serializeState() {
     vestingSchedules,
     batchPayouts,
     invoices,
+    contacts,
   };
 }
 
@@ -2557,6 +2591,7 @@ function loadSnapshotIfExists() {
     if (c.nextVestingId) nextVestingId = c.nextVestingId;
     if (c.nextBatchId) nextBatchId = c.nextBatchId;
     if (c.nextInvoiceId) nextInvoiceId = c.nextInvoiceId;
+    if (c.nextContactId) nextContactId = c.nextContactId;
     if (data.founderProfile && typeof data.founderProfile === 'object') {
       Object.assign(founderProfile, data.founderProfile, {
         name: FOUNDER_NAME,
@@ -2633,6 +2668,7 @@ function loadSnapshotIfExists() {
     replaceArr(vestingSchedules, data.vestingSchedules);
     replaceArr(batchPayouts, data.batchPayouts);
     replaceArr(invoices, data.invoices);
+    replaceArr(contacts, data.contacts);
 
     persistenceMeta.restored_from_disk = true;
     persistenceMeta.last_saved_at = data.saved_at || new Date().toISOString();
@@ -2660,7 +2696,8 @@ if (!didRestore) {
   !accountsByAddress.has(founderProfile.wallet_address) ||
   founderDecrees.length === 0 ||
   vestingSchedules.length === 0 ||
-  invoices.length === 0
+  invoices.length === 0 ||
+  contacts.length === 0
 ) {
   seedUpgradeData();
   saveSnapshotNow();
@@ -5374,6 +5411,205 @@ app.post('/api/invoices/:id/cancel', (req, res) => {
   if (inv.status !== 'open') return res.status(400).json({ error: 'Hanya tagihan terbuka yang dapat dibatalkan.' });
   inv.status = 'cancelled';
   return res.json({ message: `Tagihan ${inv.code} dibatalkan.`, invoice: inv });
+});
+
+// ---------------------------------------------------------------------------
+// 27. Verified SCP Address Book (Contacts)
+// ---------------------------------------------------------------------------
+app.get('/api/contacts', (_req, res) => {
+  return res.json(
+    [...contacts].reverse().map((c) => ({
+      ...c,
+      strkey_valid: isValidStellarAddress(c.address),
+      is_known_account: accountsByAddress.has(c.address),
+    }))
+  );
+});
+
+app.post('/api/contacts', (req, res) => {
+  const label = String(req.body?.label || '').trim().slice(0, 64);
+  const address = String(req.body?.address || '').trim();
+  const category = String(req.body?.category || 'Mitra').trim().slice(0, 24);
+  const note = String(req.body?.note || '').trim().slice(0, 120);
+
+  if (!label) return res.status(400).json({ error: 'Nama kontak wajib diisi.' });
+  if (!isValidStellarAddress(address)) {
+    return res.status(400).json({ error: 'Alamat kontak harus berformat Stellar SCP StrKey (G..., 56 karakter valid).' });
+  }
+  if (contacts.some((c) => c.address === address)) {
+    return res.status(409).json({ error: 'Alamat SCP ini sudah tersimpan di Buku Alamat.' });
+  }
+
+  const record = {
+    id: nextContactId++,
+    label,
+    address,
+    category,
+    note,
+    created_at: new Date().toISOString(),
+  };
+  contacts.push(record);
+  pushNetworkEvent('info', 'Buku Alamat', `Kontak Baru: ${label}`, `Alamat SCP ${address.slice(0, 10)}... terverifikasi CRC16-XModem.`);
+  return res.status(201).json({
+    message: `Kontak "${label}" berhasil disimpan dan diverifikasi.`,
+    contact: {
+      ...record,
+      strkey_valid: true,
+      is_known_account: accountsByAddress.has(address),
+    },
+  });
+});
+
+app.delete('/api/contacts/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const idx = contacts.findIndex((c) => c.id === id);
+  if (idx === -1) return res.status(404).json({ error: 'Kontak tidak ditemukan.' });
+  const [removed] = contacts.splice(idx, 1);
+  return res.json({ message: `Kontak "${removed.label}" dihapus dari Buku Alamat.` });
+});
+
+// ---------------------------------------------------------------------------
+// 28. Cryptographic SHA-256 Merkle Tree & Proof Verifier (blockchain.py)
+// ---------------------------------------------------------------------------
+function buildBlockMerkleTree(leaves) {
+  const cleanLeaves = leaves.length > 0 ? leaves.map((h) => String(h)) : [sha256('EMPTY_BLOCK_LEAF')];
+  const levels = [cleanLeaves];
+  let current = cleanLeaves;
+  while (current.length > 1) {
+    const next = [];
+    for (let i = 0; i < current.length; i += 2) {
+      const left = current[i];
+      const right = i + 1 < current.length ? current[i + 1] : left;
+      next.push(sha256(`${left}:${right}`));
+    }
+    levels.push(next);
+    current = next;
+  }
+  return { root: levels[levels.length - 1][0], levels };
+}
+
+function getMerkleProof(levels, leafIndex) {
+  const proof = [];
+  let idx = leafIndex;
+  for (let l = 0; l < levels.length - 1; l++) {
+    const level = levels[l];
+    const isRight = idx % 2 === 1;
+    const siblingIdx = isRight ? idx - 1 : Math.min(idx + 1, level.length - 1);
+    proof.push({
+      level: l,
+      position: isRight ? 'left' : 'right',
+      hash: level[siblingIdx],
+    });
+    idx = Math.floor(idx / 2);
+  }
+  return proof;
+}
+
+function verifyMerkleProof(leafHash, proof, expectedRoot) {
+  let acc = String(leafHash || '');
+  const steps = [{ step: 0, label: 'Leaf', hash: acc }];
+  for (let i = 0; i < proof.length; i++) {
+    const node = proof[i];
+    if (node.position === 'left') {
+      acc = sha256(`${node.hash}:${acc}`);
+    } else {
+      acc = sha256(`${acc}:${node.hash}`);
+    }
+    steps.push({ step: i + 1, label: `Level ${i + 1} (${node.position})`, hash: acc });
+  }
+  return { valid: acc === expectedRoot, computed_root: acc, steps };
+}
+
+function getBlockTransactions(block) {
+  const ids = new Set(Array.isArray(block.transactions) ? block.transactions : []);
+  return transactions.filter((t) => ids.has(t.id));
+}
+
+app.get('/api/merkle/blocks', (_req, res) => {
+  const list = blocks
+    .slice()
+    .reverse()
+    .map((b) => {
+      const txs = getBlockTransactions(b);
+      const leaves = txs.map((t) => t.tx_hash || sha256(`tx:${t.id}:${t.amount}`));
+      const tree = buildBlockMerkleTree(leaves);
+      return {
+        index: b.index,
+        hash: b.hash,
+        previous_hash: b.previous_hash,
+        transaction_count: txs.length,
+        merkle_root: tree.root,
+        timestamp: b.timestamp,
+      };
+    });
+  return res.json(list);
+});
+
+app.get('/api/merkle/blocks/:index', (req, res) => {
+  const index = Number(req.params.index);
+  const block = blocks.find((b) => b.index === index);
+  if (!block) return res.status(404).json({ error: 'Blok tidak ditemukan.' });
+
+  const txs = getBlockTransactions(block);
+  const leafItems =
+    txs.length > 0
+      ? txs.map((t) => ({
+          tx_id: t.id,
+          memo: t.memo || '-',
+          amount: t.amount,
+          currency: t.currency || 'PI',
+          hash: t.tx_hash || sha256(`tx:${t.id}:${t.amount}`),
+        }))
+      : [{ tx_id: null, memo: 'Blok kosong (Genesis/Empty)', amount: 0, currency: 'PI', hash: sha256('EMPTY_BLOCK_LEAF') }];
+
+  const tree = buildBlockMerkleTree(leafItems.map((x) => x.hash));
+  const selectedIdx = Math.min(leafItems.length - 1, Math.max(0, Number(req.query?.leaf) || 0));
+  const proof = getMerkleProof(tree.levels, selectedIdx);
+
+  return res.json({
+    block_index: block.index,
+    block_hash: block.hash,
+    previous_hash: block.previous_hash,
+    merkle_root: tree.root,
+    levels_count: tree.levels.length,
+    leaves: leafItems,
+    selected_leaf_index: selectedIdx,
+    selected_leaf_hash: leafItems[selectedIdx].hash,
+    proof,
+    tree_levels: tree.levels,
+  });
+});
+
+app.post('/api/merkle/verify', (req, res) => {
+  const blockIndex = Number(req.body?.block_index);
+  const leafHash = String(req.body?.leaf_hash || '').trim();
+  const block = blocks.find((b) => b.index === blockIndex);
+  if (!block) return res.status(404).json({ error: 'Blok tidak ditemukan.' });
+  if (!leafHash) return res.status(400).json({ error: 'Hash daun (tx_hash) wajib diisi.' });
+
+  const txs = getBlockTransactions(block);
+  const leaves =
+    txs.length > 0
+      ? txs.map((t) => t.tx_hash || sha256(`tx:${t.id}:${t.amount}`))
+      : [sha256('EMPTY_BLOCK_LEAF')];
+  const tree = buildBlockMerkleTree(leaves);
+
+  const proof = Array.isArray(req.body?.proof)
+    ? req.body.proof
+    : (() => {
+        const idx = leaves.indexOf(leafHash);
+        return idx >= 0 ? getMerkleProof(tree.levels, idx) : [];
+      })();
+
+  const expectedRoot = String(req.body?.merkle_root || tree.root).trim();
+  const result = verifyMerkleProof(leafHash, proof, expectedRoot);
+  return res.json({
+    block_index: blockIndex,
+    leaf_hash: leafHash,
+    expected_root: expectedRoot,
+    ...result,
+    proof,
+  });
 });
 
 // ---------------------------------------------------------------------------
